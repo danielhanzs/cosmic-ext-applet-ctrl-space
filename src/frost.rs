@@ -556,7 +556,7 @@ impl<Message, Theme, Renderer: renderer::Renderer> Widget<Message, Theme, Render
 element!(PaneWidget);
 
 /// Something a popup opens from: keeps where it's drawn, for [`anchored`].
-/// Outside a [`collect`] (the panel button, a full screen popup), where
+/// Outside a [`collect`] (the panel button), where
 /// it's laid out.
 pub struct Anchor<'a, Message, Theme, Renderer>(Content<'a, Message, Theme, Renderer>, &'static str);
 

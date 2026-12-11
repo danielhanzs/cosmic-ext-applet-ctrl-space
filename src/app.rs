@@ -1833,14 +1833,19 @@ impl App {
         }
         tasks.push(cosmic::surface::surface_task(surface::action::app_popup(
             // Orbit asks for the blur itself, behind its surfaces only (see
-            // frost.rs). Full screen, the whole of it is frosted as before.
-            |app: &Self| surface::action::LiveSettings {
-                blur: (app.prefs.layout != Layout::Fullscreen).then_some(false),
+            // frost.rs). Full screen too: no backdrop, the cards alone.
+            |_: &Self| surface::action::LiveSettings {
+                blur: Some(false),
                 ..Default::default()
             },
             move |app: &mut Self| {
                 let applet = &app.core.applet;
                 let mut settings = applet.get_popup_settings(parent, id, None, None, None);
+                // No grab: cosmic-panel then grabs its own copy of the popup,
+                // the compositor hands that the keyboard, and the panel passes
+                // it on to no one (its keyboard_enter finds no surface for a
+                // popup): typing to search went nowhere until a click inside.
+                settings.grab = false;
                 // COSMIC's anchor is one icon wide, at the button's start.
                 // Orbit's button holds many, so the popup would sit under the
                 // first. Under the whole button it's centred on all of them,
@@ -2183,7 +2188,9 @@ impl App {
                     reactive: true,
                 },
                 parent_size: None,
-                grab: true,
+                // As the popup under it: a grab over one that has none is
+                // a protocol error.
+                grab: false,
                 close_with_children: false,
                 input_zone: None,
             },
@@ -7450,7 +7457,11 @@ impl cosmic::Application for App {
         let button = button::custom(content)
             .padding(if horizontal { [minor, major] } else { [major, minor] })
             .class(theme::Button::AppletIcon)
-            .on_press_down(Message::Toggle);
+            // On release, not press: cosmic-panel gives the keyboard to the
+            // surface under the pointer when the button comes up. Opened on
+            // the press, the popup was there first and lost the keyboard to
+            // this button, so typing to search went nowhere.
+            .on_press(Message::Toggle);
         // Measured for the popup, which opens under the whole button.
         applet.autosize_window(frost::anchor(button, PANEL_BUTTON)).into()
     }
@@ -7503,9 +7514,7 @@ impl cosmic::Application for App {
             let surface = panel(swipe(scroll(content)).into(), width);
             frost::pane(if layout.side().is_some() { surface.height(Length::Fill) } else { surface }).into()
         };
-        // Full screen keeps libcosmic's blur of the whole popup.
-        let body: Element<'_, Message> =
-            if layout == Layout::Fullscreen { body } else { frost::collect(body, self.frost_epoch, self.frame_rate().is_some()).into() };
+        let body: Element<'_, Message> = frost::collect(body, self.frost_epoch, self.frame_rate().is_some()).into();
         let body: Element<'_, Message> = if preview().is_some() {
             // A demo's: as tall as a dropdown may be, less the frame.
             let tall = demo::card().filter(|_| layout == Layout::Dropdown).map(|_| self.screen.1 as f32 - self.panel_room() - self.far_panels - 8.0);
@@ -7553,16 +7562,9 @@ impl cosmic::Application for App {
             }
             Layout::Fullscreen => {
                 let card = widget::mouse_area(container(body).max_height(self.screen.1 as f32 * 0.9)).on_press(Message::None);
-                widget::mouse_area(
-                    container(card)
-                        .center(Length::Fill)
-                        .class(theme::Container::custom(move |_| container::Style {
-                            background: Some(Color::BLACK.scale_alpha(0.6).into()),
-                            ..Default::default()
-                        })),
-                )
-                .on_press(Message::Close)
-                .into()
+                // No backdrop: the screen stays as it is around the cards,
+                // a click there still closes.
+                widget::mouse_area(container(card).center(Length::Fill)).on_press(Message::Close).into()
             }
         }
     }
