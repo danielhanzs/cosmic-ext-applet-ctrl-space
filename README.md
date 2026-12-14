@@ -5,6 +5,7 @@
     <a href="https://orbit.dhanzs.dev/">Website</a> ·
     <a href="#install">Install</a> ·
     <a href="#whats-in-it">What's in it</a> ·
+    <a href="ROADMAP.md">Roadmap</a> ·
     <a href="#troubleshooting">Troubleshooting</a> ·
     <a href="#translating">Translating</a> ·
     <a href="#support">Support</a>
@@ -439,8 +440,8 @@ can help keep it going:
 
 ---
 
-For building, the code layout and releases, see
-[docs/development.md](docs/development.md).
+For planned features and fixes, see [ROADMAP.md](ROADMAP.md). For building, the
+code layout and releases, see [docs/development.md](docs/development.md).
 
 COSMIC™ is a trademark of System76, Inc.
 
