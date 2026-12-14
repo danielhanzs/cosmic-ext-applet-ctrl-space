@@ -158,7 +158,7 @@ pub async fn read() -> Audio {
 }
 
 pub async fn set_stream_volume(index: u32, level: f32) {
-    let percent = format!("{}%", (level * 100.0).round() as u32);
+    let percent = format!("{}%", (level.clamp(0.0, 1.5) * 100.0).round() as u32);
     _ = run("pactl", &["set-sink-input-volume", &index.to_string(), &percent]).await;
 }
 
@@ -181,12 +181,28 @@ pub async fn set_input(name: String) {
     }
 }
 
-pub async fn set_volume(level: f32) {
-    _ = run("wpctl", &["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", &format!("{level:.2}")]).await;
+fn volume_argv(target: &str, level: f32, max: f32) -> [String; 5] {
+    let max = max.clamp(1.0, 1.5);
+    let level = level.clamp(0.0, max);
+    [
+        "set-volume".into(),
+        "-l".into(),
+        format!("{max:.2}"),
+        target.into(),
+        format!("{level:.2}"),
+    ]
 }
 
-pub async fn set_mic_volume(level: f32) {
-    _ = run("wpctl", &["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SOURCE@", &format!("{level:.2}")]).await;
+pub async fn set_volume(level: f32, max: f32) {
+    let args = volume_argv("@DEFAULT_AUDIO_SINK@", level, max);
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    _ = run("wpctl", &refs).await;
+}
+
+pub async fn set_mic_volume(level: f32, max: f32) {
+    let args = volume_argv("@DEFAULT_AUDIO_SOURCE@", level, max);
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    _ = run("wpctl", &refs).await;
 }
 
 pub async fn toggle_mute(mic: bool) {
@@ -412,6 +428,22 @@ Card #60
         assert_eq!(super::parse_volume("Volume: 0.45\n"), Some((0.45, false)));
         assert_eq!(super::parse_volume("Volume: 1.00 [MUTED]\n"), Some((1.0, true)));
         assert_eq!(super::parse_volume(""), None);
+    }
+
+    #[test]
+    fn volume_argv_clamps_to_max_limit() {
+        assert_eq!(
+            super::volume_argv("@DEFAULT_AUDIO_SINK@", 1.35, 1.0),
+            ["set-volume", "-l", "1.00", "@DEFAULT_AUDIO_SINK@", "1.00"]
+        );
+        assert_eq!(
+            super::volume_argv("@DEFAULT_AUDIO_SINK@", 1.35, 1.5),
+            ["set-volume", "-l", "1.50", "@DEFAULT_AUDIO_SINK@", "1.35"]
+        );
+        assert_eq!(
+            super::volume_argv("@DEFAULT_AUDIO_SOURCE@", 2.0, 2.0),
+            ["set-volume", "-l", "1.50", "@DEFAULT_AUDIO_SOURCE@", "1.50"]
+        );
     }
 }
 

@@ -396,6 +396,7 @@ impl App {
                         Some(Message::Output(output.name.clone())),
                     ));
                 }
+                column = column.push(container(switch(T.amplification, self.amplify_sink, Message::AmplifySink)).padding([6, INSET]));
                 if !self.audio.inputs.is_empty() {
                     column = column.push(container(text::heading(T.mic)).padding([12, INSET, 4, INSET]));
                     for input in &self.audio.inputs {
@@ -407,6 +408,7 @@ impl App {
                             Some(Message::Input(input.name.clone())),
                         ));
                     }
+                    column = column.push(container(switch(T.amplification, self.amplify_source, Message::AmplifySource)).padding([6, INSET]));
                 }
                 column = column.push(container(self.mixer()).padding([0, 14]));
                 footer = Some((T.sound_settings, &["sound"]));

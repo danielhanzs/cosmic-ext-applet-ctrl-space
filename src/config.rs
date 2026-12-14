@@ -1885,6 +1885,8 @@ pub struct Flag(pub &'static str, pub &'static str);
 
 pub const DND: Flag = Flag("com.system76.CosmicNotifications", "do_not_disturb");
 pub const DARK: Flag = Flag("com.system76.CosmicTheme.Mode", "is_dark");
+pub const AMPLIFY_SINK: Flag = Flag("com.system76.CosmicAudio", "amplification_sink");
+pub const AMPLIFY_SOURCE: Flag = Flag("com.system76.CosmicAudio", "amplification_source");
 
 impl Flag {
     pub fn get(&self) -> bool {
@@ -1912,7 +1914,7 @@ pub fn cosmic_clock() -> (Option<bool>, Option<u8>) {
 /// Fires when the COSMIC settings the tiles show change elsewhere
 /// (cosmic-comp's: the keyboard layouts), or its clock's.
 pub fn changes() -> cosmic::iced::Subscription<()> {
-    cosmic::iced::Subscription::run(|| watch(&[DND.0, DARK.0, "com.system76.CosmicComp", CLOCK]))
+    cosmic::iced::Subscription::run(|| watch(&[DND.0, DARK.0, AMPLIFY_SINK.0, "com.system76.CosmicComp", CLOCK]))
 }
 
 /// Fires when Orbit's settings are saved: by the settings window, or the applet.

@@ -20,7 +20,7 @@ use crate::{
     audio::{self, Audio},
     calendar::{self, Event},
     capture,
-    config::{BarLabel, DARK, DND, Detail, Entrance, HourStyle, Layout, Measure, PanelIcons, Prefs, Section, WidgetLayer},
+    config::{AMPLIFY_SINK, AMPLIFY_SOURCE, BarLabel, DARK, DND, Detail, Entrance, HourStyle, Layout, Measure, PanelIcons, Prefs, Section, WidgetLayer},
     icons,
     desktop,
     style,
@@ -40,7 +40,11 @@ use crate::{
 pub enum Flags {
     #[default]
     Applet,
-    Widgets { open_edit: bool },
+    Widgets {
+        open_edit: bool,
+        open_fullscreen: bool,
+        keyed: bool,
+    },
 }
 
 
@@ -387,6 +391,8 @@ pub struct App {
     query: String,
     /// Bumped when the theme changes, so the popup's blur is asked for again.
     frost_epoch: u64,
+    /// True while the popup is using coarse 1-rect-per-island blur during entrance.
+    frost_coarse: bool,
     net: Network,
     bt: Bluetooth,
     battery: Option<BatteryState>,
@@ -401,6 +407,8 @@ pub struct App {
     player_wheeled: Option<Instant>,
     dnd: bool,
     dark: bool,
+    amplify_sink: bool,
+    amplify_source: bool,
     now: ZonedDateTime,
     /// The panel clock's second time zone, looked up as the settings change.
     zone: Option<jiff::tz::TimeZone>,
@@ -782,6 +790,12 @@ pub struct App {
     selected_card: Option<Section>,
     /// Open the grid editor once initialization finishes.
     pending_edit: bool,
+    /// Open the GPU fullscreen layer-shell once initialization finishes (`Some(keyed)`).
+    pending_fullscreen: Option<bool>,
+    /// Actual logical dimensions of the GPU fullscreen layer-shell surface.
+    fullscreen_size: Option<(u32, u32)>,
+    /// When the `--widgets` GPU daemon became idle (no popup, editor, or desktop stacks).
+    widgets_idle_since: Option<Instant>,
     /// Widget gallery drawer open inside the grid editor.
     grid_drawer_open: bool,
     /// True once `screen` has been measured from the compositor overlay bounds.
@@ -814,8 +828,8 @@ pub enum Message {
     SearchBack,
     /// Enter: the selected thing found.
     SearchGo,
-    /// Arrow up/down: move selection through search results.
-    SearchMove(isize),
+    /// Arrow keys: move selection through search results (`vertical` steps by grid row).
+    SearchMove { delta: isize, vertical: bool },
     SearchClear,
     /// The wheel over a window: on the panel's, the volume.
     Wheel(window::Id, iced::mouse::ScrollDelta),
@@ -1011,6 +1025,8 @@ pub enum Message {
     TileClick(Tile),
     Volume(f32),
     MicVolume(f32),
+    AmplifySink(bool),
+    AmplifySource(bool),
     /// The sound card's outputs (false) or inputs list, opened or closed.
     Picking(bool),
     /// The outputs under what plays, opened or closed.
@@ -1190,6 +1206,8 @@ pub enum Message {
     GridToggleDrawer,
     DesktopBounds(u32, u32),
     WindowResized(window::Id, iced::Size),
+    /// Fallback timer to open a deferred GPU fullscreen surface if its named output isn't connected.
+    PendingFullscreen,
     None,
 }
 
@@ -1353,11 +1371,12 @@ impl App {
         let Some(level) = self.waiting[index].take() else { return Task::none() };
         self.writing[index] = true;
         let light = self.keyboard_light.clone();
+        let (sink_max, source_max) = (self.sink_max(), self.source_max());
         run(async move {
             match slider {
-                Slider::Volume => audio::set_volume(level).await,
+                Slider::Volume => audio::set_volume(level, sink_max).await,
                 Slider::Brightness => log("brightness", sys::set_brightness(level).await),
-                Slider::Mic => audio::set_mic_volume(level).await,
+                Slider::Mic => audio::set_mic_volume(level, source_max).await,
                 Slider::KeyboardLight => {
                     if let Some((name, _, max)) = light {
                         log("keyboard light", sys::set_keyboard_light(name, (level * max as f32).round() as u32).await);
@@ -1773,11 +1792,21 @@ impl App {
         self.show()
     }
 
+    fn fullscreen_layer_output(&self) -> (desktop_widgets::IcedOutput, Option<(u32, u32)>) {
+        if let Some(name) = widgets::fullscreen_output_name()
+            && let Some(entry) = self.desktop_outputs.iter().find(|o| o.name == name)
+        {
+            return (desktop_widgets::IcedOutput::Output(entry.wl_output.clone()), Some(entry.size));
+        }
+        (desktop_widgets::IcedOutput::Active, None)
+    }
+
     /// The popup put up, its cards as they are.
     fn show(&mut self) -> app::Task<Message> {
-        let Some(parent) = self.core.main_window_id() else {
+        let parent = (!self.mode_widgets).then(|| self.core.main_window_id()).flatten();
+        if !self.mode_widgets && parent.is_none() {
             return Task::none();
-        };
+        }
         let id = window::Id::unique();
         self.popup = Some(id);
         let notify_widgets = (!self.mode_widgets && !self.prefs.desktop_stacks.is_empty())
@@ -1792,8 +1821,6 @@ impl App {
         // A new surface: its blur asked for afresh, whatever the last one had.
         self.frost_epoch += 1;
         self.header_menu = None;
-        // The icon's tooltip goes: libcosmic leaves it under the popup.
-        let untip = cosmic::task::message(cosmic::Action::Surface(surface::Action::DestroyTooltipPopup));
         if self.page != Page::Password {
             self.page = Page::Main;
         }
@@ -1810,9 +1837,33 @@ impl App {
         self.net_history.clear();
         self.cheer();
         self.weather_index = 0;
+        let mut tasks = Vec::new();
+        if self.mode_widgets {
+            self.fullscreen_size = None;
+            self.widgets_idle_since = None;
+            if self.grid_overlay.is_some() {
+                tasks.push(self.close_grid_overlay());
+            }
+            self.applet_popup_open = true;
+            tasks.push(self.reconcile_widgets());
+            if !private() {
+                if crate::config::newer("alarms.json", &mut self.alarms_seen) {
+                    self.alarms = crate::config::load_alarms();
+                }
+                if crate::config::newer("habits.json", &mut self.habits_seen) {
+                    self.habits = crate::habits::load();
+                }
+                self.clipboard_fresh();
+                if self.prefs.sections.contains(&Section::Clipboard) {
+                    tasks.push(self.read_clipboard_thumbs());
+                }
+            }
+        } else {
+            // The icon's tooltip goes: libcosmic leaves it under the popup.
+            tasks.push(cosmic::task::message(cosmic::Action::Surface(surface::Action::DestroyTooltipPopup)));
+        }
         // The calendar opens on today, whatever month was left shown.
         let today = self.now.date();
-        let mut tasks = vec![untip];
         if let Some(t) = notify_widgets {
             tasks.push(t);
         }
@@ -1831,67 +1882,91 @@ impl App {
                 tasks.push(self.update(Message::CheckUpdates));
             }
         }
-        tasks.push(cosmic::surface::surface_task(surface::action::app_popup(
-            // Orbit asks for the blur itself, behind its surfaces only (see
-            // frost.rs). Full screen too: no backdrop, the cards alone.
-            |_: &Self| surface::action::LiveSettings {
-                blur: Some(false),
-                ..Default::default()
-            },
-            move |app: &mut Self| {
-                let applet = &app.core.applet;
-                let mut settings = applet.get_popup_settings(parent, id, None, None, None);
-                // No grab: cosmic-panel then grabs its own copy of the popup,
-                // the compositor hands that the keyboard, and the panel passes
-                // it on to no one (its keyboard_enter finds no surface for a
-                // popup): typing to search went nowhere until a click inside.
-                settings.grab = false;
-                // COSMIC's anchor is one icon wide, at the button's start.
-                // Orbit's button holds many, so the popup would sit under the
-                // first. Under the whole button it's centred on all of them,
-                // and slides to the screen's edge when that runs past it.
-                if let Some(at) = frost::anchored(PANEL_BUTTON).filter(|r| r.width >= 1.0 && r.height >= 1.0) {
-                    settings.positioner.anchor_rect = iced::Rectangle {
-                        x: at.x.round() as i32,
-                        y: at.y.round() as i32,
-                        width: at.width.round() as i32,
-                        height: at.height.round() as i32,
-                    };
-                }
-                let (w, h) = app.screen;
-                // What the panel takes, and a little air.
-                let panel = app.panel_room() as u32;
-                // And a dock at the far edge too, but full screen covers it.
-                let docked = (app.panel_room() + app.far_panels) as u32;
-                let p = &mut settings.positioner;
-                let width = app.main_width();
-                match app.prefs.layout {
-                    Layout::Dropdown => {
-                        p.size_limits = Limits::NONE
-                            .min_width(width.min(WIDTH))
-                            .max_width(width)
-                            .min_height(1.0)
-                            .max_height(h.saturating_sub(docked) as f32);
+        if self.mode_widgets {
+            use cosmic::iced::platform_specific::runtime::wayland::layer_surface::{
+                IcedMargin, SctkLayerSurfaceSettings,
+            };
+            use cosmic::iced::platform_specific::shell::commands::layer_surface::{
+                Anchor, KeyboardInteractivity, Layer, get_layer_surface,
+            };
+            let (output, size_hint) = self.fullscreen_layer_output();
+            self.fullscreen_size = size_hint;
+            tasks.push(get_layer_surface::<cosmic::Action<Message>>(SctkLayerSurfaceSettings {
+                id,
+                layer: Layer::Overlay,
+                keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                input_zone: None,
+                anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
+                output,
+                namespace: "orbit-fullscreen".into(),
+                margin: IcedMargin::default(),
+                size: None,
+                exclusive_zone: 0,
+                size_limits: Limits::NONE,
+            }));
+        } else if let Some(parent) = parent {
+            tasks.push(cosmic::surface::surface_task(surface::action::app_popup(
+                // Orbit asks for the blur itself, behind its surfaces only (see
+                // frost.rs). Full screen too: no backdrop, the cards alone.
+                |_: &Self| surface::action::LiveSettings {
+                    blur: Some(false),
+                    ..Default::default()
+                },
+                move |app: &mut Self| {
+                    let applet = &app.core.applet;
+                    let mut settings = applet.get_popup_settings(parent, id, None, None, None);
+                    // No grab: cosmic-panel then grabs its own copy of the popup,
+                    // the compositor hands that the keyboard, and the panel passes
+                    // it on to no one (its keyboard_enter finds no surface for a
+                    // popup): typing to search went nowhere until a click inside.
+                    settings.grab = false;
+                    // COSMIC's anchor is one icon wide, at the button's start.
+                    // Orbit's button holds many, so the popup would sit under the
+                    // first. Under the whole button it's centred on all of them,
+                    // and slides to the screen's edge when that runs past it.
+                    if let Some(at) = frost::anchored(PANEL_BUTTON).filter(|r| r.width >= 1.0 && r.height >= 1.0) {
+                        settings.positioner.anchor_rect = iced::Rectangle {
+                            x: at.x.round() as i32,
+                            y: at.y.round() as i32,
+                            width: at.width.round() as i32,
+                            height: at.height.round() as i32,
+                        };
                     }
-                    Layout::Side | Layout::SideLeft => {
-                        let size = (width as u32 + 40, h.saturating_sub(docked));
-                        // Far to its side: the compositor slides it back to the edge.
-                        p.offset.0 = if app.prefs.layout == Layout::Side { w as i32 } else { -(w as i32) };
-                        p.size = Some(size);
-                        p.size_limits = Limits::NONE.width(size.0 as f32).height(size.1 as f32);
+                    let (w, h) = app.screen;
+                    // What the panel takes, and a little air.
+                    let panel = app.panel_room() as u32;
+                    // And a dock at the far edge too, but full screen covers it.
+                    let docked = (app.panel_room() + app.far_panels) as u32;
+                    let p = &mut settings.positioner;
+                    let width = app.main_width();
+                    match app.prefs.layout {
+                        Layout::Dropdown => {
+                            p.size_limits = Limits::NONE
+                                .min_width(width.min(WIDTH))
+                                .max_width(width)
+                                .min_height(1.0)
+                                .max_height(h.saturating_sub(docked) as f32);
+                        }
+                        Layout::Side | Layout::SideLeft => {
+                            let size = (width as u32 + 40, h.saturating_sub(docked));
+                            // Far to its side: the compositor slides it back to the edge.
+                            p.offset.0 = if app.prefs.layout == Layout::Side { w as i32 } else { -(w as i32) };
+                            p.size = Some(size);
+                            p.size_limits = Limits::NONE.width(size.0 as f32).height(size.1 as f32);
+                        }
+                        Layout::Fullscreen => {
+                            let size = (w, h.saturating_sub(panel));
+                            p.size = Some(size);
+                            p.size_limits = Limits::NONE.width(size.0 as f32).height(size.1 as f32);
+                        }
                     }
-                    Layout::Fullscreen => {
-                        let size = (w, h.saturating_sub(panel));
-                        p.size = Some(size);
-                        p.size_limits = Limits::NONE.width(size.0 as f32).height(size.1 as f32);
-                    }
-                }
-                // Slide and resize to stay on screen.
-                p.constraint_adjustment = 1 | 2 | 16 | 32;
-                settings
-            },
-            None,
-        )));
+                    // Slide and resize to stay on screen.
+                    p.constraint_adjustment = 1 | 2 | 16 | 32;
+                    settings
+                },
+                None,
+            )));
+        }
         Task::batch(tasks)
     }
 
@@ -1977,10 +2052,11 @@ impl App {
         let desktop_stacks = self.prefs.desktop_stacks.clone();
         let popup_also = self.prefs.desktop_popup_also.clone();
         let mode_widgets = self.mode_widgets;
+        let popup_open = self.popup.is_some();
         let shows = |s: Section| {
             let pinned = desktop_stacks.iter().any(|st| st.cards.contains(&s));
             if mode_widgets {
-                pinned
+                pinned || (popup_open && sections.contains(&s))
             } else {
                 sections.contains(&s) && (!pinned || popup_also.contains(&s))
             }
@@ -2134,8 +2210,26 @@ impl App {
         // the way out. `open` starts the next one afresh.
         let Some(id) = self.popup.take() else { return menu };
         self.closing = Some((id, Instant::now()));
+        if self.mode_widgets {
+            use cosmic::iced::platform_specific::shell::commands::layer_surface::destroy_layer_surface;
+            self.applet_popup_open = false;
+            if !self.prefs.is_pinned(Section::Windows) {
+                self.window_thumbs.clear();
+            }
+            if !self.prefs.is_pinned(Section::RecentFiles) {
+                self.recent_file_thumbs.clear();
+            }
+            if !self.prefs.is_pinned(Section::Clipboard) {
+                self.clipboard_thumbs.clear();
+            }
+            if self.grid_overlay.is_none() && self.prefs.desktop_stacks.is_empty() {
+                self.widgets_idle_since = Some(Instant::now());
+            }
+            let destroy = menu.chain(destroy_layer_surface::<cosmic::Action<Message>>(id));
+            return Task::batch([destroy, self.reconcile_widgets()]);
+        }
         let destroy = menu.chain(cosmic::surface::surface_task(surface::action::destroy_popup(id)));
-        if !self.mode_widgets && !self.prefs.desktop_stacks.is_empty() {
+        if !self.prefs.desktop_stacks.is_empty() {
             Task::batch([destroy, fire(widgets::send_popup_open(false))])
         } else {
             destroy
@@ -2304,7 +2398,7 @@ impl App {
             .class(if open(HeaderMenu::Power) { style::picked() } else { style::card_button() })
             .padding(8)
             .on_press(toggle(HeaderMenu::Power));
-        let grid_btn = (!self.mode_widgets).then(|| {
+        let grid_btn = (!self.mode_widgets || self.popup.is_some()).then(|| {
             widget::tooltip(
                 action("view-grid-symbolic", Message::OpenDesktopGrid),
                 text::caption("Desktop widgets"),
@@ -2378,9 +2472,13 @@ impl App {
             }
             row
         };
+        let max = self.sink_max();
         let volume_icon = volume_icon(self.audio.muted, self.audio.volume);
-        let volume = widget::slider(0.0..=1.0, self.audio.volume, Message::Volume).step(0.01_f32).on_release(Message::Released);
-        let volume = wheeled(volume.into(), self.audio.volume, 0.0, 0.05, Message::Volume);
+        let mut volume = widget::slider(0.0..=max, self.audio.volume.min(max), Message::Volume).step(0.01_f32).on_release(Message::Released);
+        if self.amplify_sink {
+            volume = volume.breakpoints(&[1.0_f32]);
+        }
+        let volume = wheeled(volume.into(), self.audio.volume, 0.0, max, 0.05, Message::Volume);
         let mut column = widget::Column::new().spacing(4);
         // The sound card has its own.
         if !self.prefs.sections.contains(&Section::Audio) {
@@ -2389,14 +2487,14 @@ impl App {
         if let Some(level) = self.brightness {
             let slider = widget::slider(0.05..=1.0, level, Message::SetBrightness).step(0.01_f32).on_release(Message::Released);
             // Screens finer than sound: 2% a notch.
-            let slider = wheeled(slider.into(), level, 0.05, 0.02, Message::SetBrightness);
+            let slider = wheeled(slider.into(), level, 0.05, 1.0, 0.02, Message::SetBrightness);
             column = column.push(line(brightness_icon(level), None, slider, level, None));
         }
         for m in &self.monitors {
             let level = m.level as f32 / m.max as f32;
             let display = m.bus;
             let slider = widget::slider(0.0..=1.0, level, move |v| Message::MonitorLevel(display, v)).step(0.01_f32).on_release(Message::Released);
-            let slider = wheeled(slider.into(), level, 0.0, 0.02, move |v| Message::MonitorLevel(display, v));
+            let slider = wheeled(slider.into(), level, 0.0, 1.0, 0.02, move |v| Message::MonitorLevel(display, v));
             let row = line("video-display-symbolic", None, slider, level, None);
             column = column.push(widget::tooltip(row, text::caption(m.name.clone()), widget::tooltip::Position::Top));
         }
@@ -2404,7 +2502,7 @@ impl App {
             let step = 1.0 / *max as f32;
             let slider = widget::slider(0.0..=1.0, *level as f32 / *max as f32, Message::KeyboardLight).step(step).on_release(Message::Released);
             // A keyboard has a few levels: one a notch.
-            let slider = wheeled(slider.into(), *level as f32 / *max as f32, 0.0, step.max(0.05), Message::KeyboardLight);
+            let slider = wheeled(slider.into(), *level as f32 / *max as f32, 0.0, 1.0, step.max(0.05), Message::KeyboardLight);
             column = column.push(line("keyboard-brightness-symbolic", None, slider, *level as f32 / *max as f32, None));
         }
         column.into()
@@ -2588,6 +2686,14 @@ impl App {
     /// spring, past 1 on the way.
     fn entered(&self, t: f32) -> f32 {
         if self.prefs.spring { sky::spring(t, ENTER) } else { sky::ease(t, ENTER) }
+    }
+
+    pub(super) fn sink_max(&self) -> f32 {
+        if self.amplify_sink { 1.5 } else { 1.0 }
+    }
+
+    pub(super) fn source_max(&self) -> f32 {
+        if self.amplify_source { 1.5 } else { 1.0 }
     }
 
     /// Room between the cards and the popup's edges: none for islands, the
@@ -3418,7 +3524,8 @@ impl App {
                     || self.month_turned.is_some_and(|(_, at)| recent(at))
                     || self.full.is_some_and(|at| at.elapsed() < flourish::BUMP)
                     || self.confetti.is_some_and(|at| at.elapsed().as_secs_f32() < sky::CONFETTI)
-                    || (self.usage_reading && self.prefs.sections.contains(&Section::Usage))));
+                    || (self.usage_reading && self.prefs.sections.contains(&Section::Usage))))
+            || (shown && self.frost_coarse);
         let slow = shown
             && animate
             && match self.page {
@@ -3656,12 +3763,20 @@ impl App {
         Task::batch(notes.into_iter().chain([scenes]))
     }
 
+    fn popup_screen(&self) -> (u32, u32) {
+        if self.mode_widgets || self.prefs.layout == Layout::Fullscreen {
+            self.fullscreen_size.unwrap_or(self.screen)
+        } else {
+            self.screen
+        }
+    }
+
     /// The columns set, as many as the screen has room for (and a side
     /// panel's margin).
     fn columns(&self) -> usize {
         // Each at its own width: one that doesn't fit gives its cards to the
         // last that does, rather than all of them squeezed.
-        columns_that_fit((0..self.prefs.columns()).map(|c| self.prefs.column_slots(c)), self.screen.0 as f32 - 40.0, GAP)
+        columns_that_fit((0..self.prefs.columns()).map(|c| self.prefs.column_slots(c)), self.popup_screen().0 as f32 - 40.0, GAP)
     }
 
     /// Effective pixel width of each visible column, honoring per-column 1..=5 slot counts.
@@ -3669,7 +3784,7 @@ impl App {
         let n = self.columns();
         let slots: Vec<u8> = (0..n).map(|c| self.prefs.column_slots(c)).collect();
         let extra = if self.prefs.islands { GUTTER } else { 0.0 };
-        let max_total = (self.screen.0 as f32 - 40.0 - extra).max(column_width(1));
+        let max_total = (self.popup_screen().0 as f32 - 40.0 - extra).max(column_width(1));
         fit_column_widths(&slots, max_total, GAP)
     }
 
@@ -3971,7 +4086,7 @@ fn turn(delta: iced::mouse::ScrollDelta) -> f32 {
 /// A slider's level beside it: "45%", in a fixed width so sliders line up.
 /// A slider the wheel moves too: `step` a notch, a touchpad's by the pixel.
 /// Not while the popup's page scrolls: the wheel is the page's then.
-fn wheeled<'a>(slider: Element<'a, Message>, value: f32, low: f32, step: f32, set: impl Fn(f32) -> Message + 'a) -> Element<'a, Message> {
+fn wheeled<'a>(slider: Element<'a, Message>, value: f32, low: f32, high: f32, step: f32, set: impl Fn(f32) -> Message + 'a) -> Element<'a, Message> {
     wheel(slider, move |delta| {
         // A sideways wheel too, to the right for more (as up is): the
         // slider runs that way. `turn` has the right as down.
@@ -3982,14 +4097,14 @@ fn wheeled<'a>(slider: Element<'a, Message>, value: f32, low: f32, step: f32, se
             iced::mouse::ScrollDelta::Lines { .. } => ((value / step).round() + by) * step,
             iced::mouse::ScrollDelta::Pixels { .. } => value + by / 40.0 * step,
         };
-        set(level.clamp(low, 1.0))
+        set(level.clamp(low, high))
     })
     .into()
 }
 
 fn percent(level: f32) -> Element<'static, Message> {
     text::caption(format!("{:.0}%", level * 100.0))
-        .width(Length::Fixed(34.0))
+        .width(Length::Fixed(38.0))
         .align_x(iced::alignment::Horizontal::Right)
         .into()
 }
@@ -4108,7 +4223,14 @@ impl cosmic::Application for App {
 
     fn init(mut core: app::Core, flags: Flags) -> (Self, app::Task<Message>) {
         let mode_widgets = matches!(flags, Flags::Widgets { .. });
-        let pending_edit = matches!(flags, Flags::Widgets { open_edit: true });
+        let (pending_edit, pending_fullscreen) = match flags {
+            Flags::Widgets {
+                open_edit,
+                open_fullscreen,
+                keyed,
+            } => (open_edit, open_fullscreen.then_some(keyed)),
+            Flags::Applet => (false, None),
+        };
         // Tab is ours: libcosmic's moves the focus through every window, the panel's button too.
         core.set_keyboard_nav(false);
         let initial_note = if private() { String::new() } else { crate::config::load_note() };
@@ -4128,6 +4250,7 @@ impl cosmic::Application for App {
             page: Page::Main,
             query: String::new(),
             frost_epoch: 0,
+            frost_coarse: false,
             net: Network::default(),
             bt: Bluetooth::default(),
             battery: None,
@@ -4140,6 +4263,8 @@ impl cosmic::Application for App {
             player_wheeled: None,
             dnd: DND.get(),
             dark: DARK.get(),
+            amplify_sink: AMPLIFY_SINK.get(),
+            amplify_source: AMPLIFY_SOURCE.get(),
             now: ZonedDateTime::now(),
             zone: None,
             selected: ZonedDateTime::now().date(),
@@ -4356,6 +4481,9 @@ impl cosmic::Application for App {
             selected_stack: None,
             selected_card: None,
             pending_edit,
+            pending_fullscreen,
+            fullscreen_size: None,
+            widgets_idle_since: None,
             grid_drawer_open: false,
             desktop_bounds_measured: false,
             panel_insets: widgets::SafeInsets::default(),
@@ -4540,6 +4668,21 @@ impl cosmic::Application for App {
                 app.pending_edit = false;
                 tasks.push(app.open_grid_overlay());
             }
+            if app.pending_fullscreen.is_some() {
+                if widgets::fullscreen_output_name().is_none() {
+                    if let Some(keyed) = app.pending_fullscreen.take() {
+                        app.keyed = keyed;
+                        tasks.push(app.open());
+                    }
+                } else {
+                    // Wait briefly for Wayland::Output so we target the pinned panel's monitor;
+                    // fall back to the active monitor if that connector isn't present.
+                    tasks.push(run(async {
+                        tokio::time::sleep(Duration::from_millis(150)).await;
+                        Message::PendingFullscreen
+                    }));
+                }
+            }
         } else if !app.prefs.desktop_stacks.is_empty() && preview().is_none() {
             widgets::ensure_running(false);
         }
@@ -4568,6 +4711,10 @@ impl cosmic::Application for App {
 
     fn update(&mut self, message: Message) -> app::Task<Message> {
         match message {
+            Message::Toggle if !self.mode_widgets && self.prefs.layout == Layout::Fullscreen && preview().is_none() => {
+                let close = if self.popup.is_some() { self.close() } else { Task::none() };
+                return Task::batch([close, fire(widgets::toggle_fullscreen(false))]);
+            }
             Message::Toggle => return if self.popup.is_some() { self.close() } else { self.open() },
             Message::Close => return self.close(),
             Message::Escape if self.grid_overlay.is_some() => {
@@ -4584,12 +4731,16 @@ impl cosmic::Application for App {
             // NetworkManager's question answered, not left hanging.
             Message::Escape if self.page == Page::Password => return self.update(Message::PasswordCancel),
             Message::Escape => return self.update(Message::Page(Page::Main)),
+            Message::Shortcut if !self.mode_widgets && self.prefs.layout == Layout::Fullscreen && preview().is_none() => {
+                let close = if self.popup.is_some() { self.close() } else { Task::none() };
+                return Task::batch([close, fire(widgets::toggle_fullscreen(true))]);
+            }
             Message::Shortcut => {
                 self.keyed = self.popup.is_none();
                 return self.update(Message::Toggle);
             }
             Message::Tab(back) if self.popup.is_some() && !self.query.is_empty() && self.page == Page::Main => {
-                self.search_move(if back { -1 } else { 1 });
+                self.search_move(if back { -1 } else { 1 }, false);
             }
             Message::Tab(back) if self.popup.is_some() => {
                 use iced::advanced::widget::operation::{focusable, scoped};
@@ -4623,10 +4774,10 @@ impl cosmic::Application for App {
                 self.query.pop();
                 self.search_selected = 0;
             }
-            Message::SearchMove(delta) if self.popup.is_some() && self.page == Page::Main && !self.query.is_empty() => {
-                self.search_move(delta);
+            Message::SearchMove { delta, vertical } if self.popup.is_some() && self.page == Page::Main && !self.query.is_empty() => {
+                self.search_move(delta, vertical);
             }
-            Message::SearchMove(_) => {}
+            Message::SearchMove { .. } => {}
             Message::SearchGo if !self.query.is_empty() => {
                 if let Some((_, hit)) = self.selected_hit() {
                     // A sum stays in sight, to show it was copied.
@@ -4641,7 +4792,7 @@ impl cosmic::Application for App {
             Message::Wheel(id, delta) if Some(id) == self.core.main_window_id() => {
                 let steps = self.notches(delta);
                 if steps != 0.0 {
-                    let level = (self.audio.volume + steps * 0.05).clamp(0.0, 1.0);
+                    let level = (self.audio.volume + steps * 0.05).clamp(0.0, self.sink_max());
                     return self.update(Message::Volume(level));
                 }
             }
@@ -4679,8 +4830,24 @@ impl cosmic::Application for App {
                     self.popup = None;
                     let close = self.close();
                     self.closing = Some((id, Instant::now()));
+                    if self.mode_widgets {
+                        self.applet_popup_open = false;
+                        if !self.prefs.is_pinned(Section::Windows) {
+                            self.window_thumbs.clear();
+                        }
+                        if !self.prefs.is_pinned(Section::RecentFiles) {
+                            self.recent_file_thumbs.clear();
+                        }
+                        if !self.prefs.is_pinned(Section::Clipboard) {
+                            self.clipboard_thumbs.clear();
+                        }
+                        if self.grid_overlay.is_none() && self.prefs.desktop_stacks.is_empty() {
+                            self.widgets_idle_since = Some(Instant::now());
+                        }
+                        return Task::batch([close, self.reconcile_widgets()]);
+                    }
                     // close() finds no popup and stops before telling the widgets.
-                    if !self.mode_widgets && !self.prefs.desktop_stacks.is_empty() {
+                    if !self.prefs.desktop_stacks.is_empty() {
                         return Task::batch([close, fire(widgets::send_popup_open(false))]);
                     }
                     return close;
@@ -4820,7 +4987,13 @@ impl cosmic::Application for App {
                         || old.column_slots != self.prefs.column_slots)
                 {
                     let close = self.close();
-                    tasks.push(Task::batch([close, self.show()]));
+                    if (self.mode_widgets && self.prefs.layout != Layout::Fullscreen)
+                        || (!self.mode_widgets && self.prefs.layout == Layout::Fullscreen && preview().is_none())
+                    {
+                        tasks.push(close);
+                    } else {
+                        tasks.push(Task::batch([close, self.show()]));
+                    }
                 }
                 if old.recent_files != self.prefs.recent_files
                     && (self.prefs.sections.contains(&Section::RecentFiles) || self.prefs.is_pinned(Section::RecentFiles))
@@ -4854,6 +5027,19 @@ impl cosmic::Application for App {
                         .any(|c| !old.is_pinned(*c));
                     if newly_pinned {
                         tasks.extend(self.read_shown());
+                    }
+                    if self.prefs.desktop_stacks.is_empty()
+                        && self.popup.is_none()
+                        && self.grid_overlay.is_none()
+                        && self.header_menu.is_none()
+                    {
+                        if self.prefs.layout != Layout::Fullscreen {
+                            self.save_note();
+                            std::process::exit(0);
+                        }
+                        self.widgets_idle_since.get_or_insert_with(Instant::now);
+                    } else {
+                        self.widgets_idle_since = None;
                     }
                 } else if old.desktop_stacks.is_empty() && !self.prefs.desktop_stacks.is_empty() && preview().is_none() {
                     widgets::ensure_running(false);
@@ -5555,8 +5741,23 @@ impl cosmic::Application for App {
                             outputs_changed = true;
                         }
                     }
-                    if self.mode_widgets && outputs_changed {
-                        return self.reconcile_widgets();
+                    if self.mode_widgets {
+                        let mut tasks = Vec::new();
+                        if outputs_changed {
+                            tasks.push(self.reconcile_widgets());
+                        }
+                        if self.popup.is_none()
+                            && self.pending_fullscreen.is_some()
+                            && widgets::fullscreen_output_name()
+                                .is_none_or(|want| self.desktop_outputs.iter().any(|o| o.name == want))
+                            && let Some(keyed) = self.pending_fullscreen.take()
+                        {
+                            self.keyed = keyed;
+                            tasks.push(self.open());
+                        }
+                        if !tasks.is_empty() {
+                            return Task::batch(tasks);
+                        }
                     }
                 }
             }
@@ -5566,8 +5767,16 @@ impl cosmic::Application for App {
                 }
                 let Some(id) = self.popup else { return Task::none() };
                 let theme = cosmic::theme::active();
+                let coarse = self.prefs.animate && self.prefs.islands && self.opened.elapsed() < INTRO;
+                self.frost_coarse = coarse;
                 // Frosted applets off: no blur at all.
-                let region = theme.transparent.then(|| frost::region(&panes, theme.cosmic().corner_radii.radius_m[0]));
+                let region = theme.transparent.then(|| {
+                    if coarse {
+                        frost::region_inset(&panes, 4.0)
+                    } else {
+                        frost::region(&panes, theme.cosmic().corner_radii.radius_m[0])
+                    }
+                });
                 return cosmic::iced::runtime::task::effect(cosmic::iced::runtime::Action::PlatformSpecific(
                     cosmic::iced::runtime::platform_specific::Action::Wayland(
                         cosmic::iced::runtime::platform_specific::wayland::Action::BlurSurface(id, region),
@@ -5591,7 +5800,10 @@ impl cosmic::Application for App {
                 // asking stutters the whole screen, and the editor opens into it.
                 // Nor a preview: a slider coming three seconds in resizes the
                 // popup in the middle of a recording.
-                if self.ddc_due.is_some_and(|due| due <= now) && (!self.mode_widgets || self.prefs.is_pinned(Section::Controls)) && preview().is_none() {
+                if self.ddc_due.is_some_and(|due| due <= now)
+                    && (!self.mode_widgets || self.popup.is_some() || self.prefs.is_pinned(Section::Controls))
+                    && preview().is_none()
+                {
                     self.ddc_due = None;
                     tasks.push(run(async { Message::Monitors(ddc::monitors().await) }));
                 }
@@ -5622,16 +5834,18 @@ impl cosmic::Application for App {
                 if std::mem::take(&mut self.clipboard_dirty) {
                     crate::clipboard::save_later(self.clipboard_history.clone());
                 }
-                if !self.prefs.desktop_stacks.is_empty() && !private() {
+                if (!self.prefs.desktop_stacks.is_empty() || (self.mode_widgets && self.popup.is_some())) && !private() {
                     if crate::config::newer("alarms.json", &mut self.alarms_seen) {
                         self.alarms = crate::config::load_alarms();
                     }
                     // The habits and the clipboard's history too, where their
                     // cards are out there: read again when the other process saved them.
-                    if self.prefs.is_pinned(Section::Habits) && crate::config::newer("habits.json", &mut self.habits_seen) {
+                    if (self.prefs.is_pinned(Section::Habits) || (self.popup.is_some() && self.prefs.sections.contains(&Section::Habits)))
+                        && crate::config::newer("habits.json", &mut self.habits_seen)
+                    {
                         self.habits = crate::habits::load();
                     }
-                    if self.prefs.is_pinned(Section::Clipboard) {
+                    if self.prefs.is_pinned(Section::Clipboard) || (self.popup.is_some() && self.prefs.sections.contains(&Section::Clipboard)) {
                         self.clipboard_fresh();
                         tasks.push(self.read_clipboard_thumbs());
                     }
@@ -5758,11 +5972,26 @@ impl cosmic::Application for App {
                     }
                     tasks.push(self.scenes_by_time());
                 }
+                if self.mode_widgets
+                    && self.prefs.desktop_stacks.is_empty()
+                    && self.popup.is_none()
+                    && self.grid_overlay.is_none()
+                    && self.header_menu.is_none()
+                    && !self.clipboard_dirty
+                    && self.widgets_idle_since.is_some_and(|at| at.elapsed() >= Duration::from_secs(30))
+                {
+                    self.save_note();
+                    std::process::exit(0);
+                }
                 tasks.push(self.tick());
                 return Task::batch(tasks);
             }
             // The blur's new shape from the frame just drawn, if it moved.
             Message::Frame => {
+                if self.frost_coarse && self.opened.elapsed() >= INTRO {
+                    self.frost_coarse = false;
+                    self.frost_epoch += 1;
+                }
                 if let Some(panes) = frost::take_moved(self.frost_epoch) {
                     return self.update(Message::Frost(self.frost_epoch, panes));
                 }
@@ -5784,6 +6013,8 @@ impl cosmic::Application for App {
                 self.apply_clock();
                 self.dnd = DND.get();
                 self.dark = DARK.get();
+                self.amplify_sink = AMPLIFY_SINK.get();
+                self.amplify_source = AMPLIFY_SOURCE.get();
                 // cosmic-comp's: the keyboard layouts, the touchpad, autotile.
                 self.layouts = keyboard::layouts();
                 self.touchpad = desktop::touchpad();
@@ -5989,6 +6220,34 @@ impl cosmic::Application for App {
                 self.audio.mic_volume = level;
                 self.adjusting = Some(Instant::now());
                 return self.write(Slider::Mic, Some(level));
+            }
+            Message::AmplifySink(on) => {
+                self.amplify_sink = on;
+                AMPLIFY_SINK.set(on);
+                if !on {
+                    let mut tasks = Vec::new();
+                    if self.audio.volume > 1.0 {
+                        self.audio.volume = 1.0;
+                        tasks.push(self.write(Slider::Volume, Some(1.0)));
+                    }
+                    for stream in &mut self.audio.streams {
+                        if stream.volume > 1.0 {
+                            stream.volume = 1.0;
+                            tasks.push(fire(audio::set_stream_volume(stream.index, 1.0)));
+                        }
+                    }
+                    if !tasks.is_empty() {
+                        return Task::batch(tasks);
+                    }
+                }
+            }
+            Message::AmplifySource(on) => {
+                self.amplify_source = on;
+                AMPLIFY_SOURCE.set(on);
+                if !on && self.audio.mic_volume > 1.0 {
+                    self.audio.mic_volume = 1.0;
+                    return self.write(Slider::Mic, Some(1.0));
+                }
             }
             Message::Picking(inputs) => {
                 self.toggled = Some((if inputs { "inputs" } else { "outputs" }, Instant::now()));
@@ -6788,6 +7047,9 @@ impl cosmic::Application for App {
                 ));
             }
             Message::OpenDesktopGrid => {
+                if self.mode_widgets {
+                    return Task::batch([self.close(), self.open_grid_overlay()]);
+                }
                 widgets::ensure_running(true);
                 return self.close();
             }
@@ -6796,8 +7058,15 @@ impl cosmic::Application for App {
                     if self.grid_overlay.is_some() {
                         return self.close_grid_overlay();
                     } else {
-                        return self.open_grid_overlay();
+                        return Task::batch([self.close(), self.open_grid_overlay()]);
                     }
+                }
+                widgets::Command::ToggleFullscreen(keyed) => {
+                    if self.popup.is_some() {
+                        return self.close();
+                    }
+                    self.keyed = keyed;
+                    return self.open();
                 }
                 widgets::Command::Sync => {
                     return self.update(Message::PrefsChanged);
@@ -6985,6 +7254,12 @@ impl cosmic::Application for App {
                 }
             }
             Message::WindowResized(id, size) => {
+                if self.mode_widgets && self.popup == Some(id) {
+                    let next = (size.width.round() as u32, size.height.round() as u32);
+                    if next.0 >= 320 && next.1 >= 240 {
+                        self.fullscreen_size = Some(next);
+                    }
+                }
                 if self.grid_overlay == Some(id) && self.editor_output.is_none() {
                     let next = (size.width.round() as u32, size.height.round() as u32);
                     if next.0 >= 320 && next.1 >= 240 && (self.screen != next || !self.desktop_bounds_measured) {
@@ -6995,18 +7270,29 @@ impl cosmic::Application for App {
                     }
                 }
             }
+            Message::PendingFullscreen => {
+                if self.mode_widgets
+                    && self.popup.is_none()
+                    && let Some(keyed) = self.pending_fullscreen.take()
+                {
+                    self.keyed = keyed;
+                    return self.open();
+                }
+            }
             Message::None => {}
         }
         Task::none()
     }
 
     fn subscription(&self) -> Subscription<Message> {
+        let fullscreen_capable = self.prefs.layout == Layout::Fullscreen || self.popup.is_some();
         let pinned_audio = !self.mode_widgets
+            || fullscreen_capable
             || self.prefs.is_pinned(Section::Audio)
             || self.prefs.is_pinned(Section::Controls)
             || self.prefs.is_pinned(Section::Island);
-        let pinned_controls = !self.mode_widgets || self.prefs.is_pinned(Section::Controls);
-        let pinned_notifications = !self.mode_widgets || self.prefs.is_pinned(Section::Notifications);
+        let pinned_controls = !self.mode_widgets || fullscreen_capable || self.prefs.is_pinned(Section::Controls);
+        let pinned_notifications = !self.mode_widgets || fullscreen_capable || self.prefs.is_pinned(Section::Notifications);
         let mut subs = vec![
             sys::changes().map(Message::Changed),
             if pinned_audio { audio::changes().map(|()| Message::AudioChanged) } else { Subscription::none() },
@@ -7098,24 +7384,32 @@ impl cosmic::Application for App {
                     iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
                         key: iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowDown),
                         ..
-                    }) if status == iced::event::Status::Ignored => Some(Message::SearchMove(1)),
+                    }) if status == iced::event::Status::Ignored => Some(Message::SearchMove { delta: 1, vertical: true }),
                     iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
                         key: iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowUp),
                         ..
-                    }) if status == iced::event::Status::Ignored => Some(Message::SearchMove(-1)),
+                    }) if status == iced::event::Status::Ignored => Some(Message::SearchMove { delta: -1, vertical: true }),
+                    iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                        key: iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowRight),
+                        ..
+                    }) if status == iced::event::Status::Ignored => Some(Message::SearchMove { delta: 1, vertical: false }),
+                    iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                        key: iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowLeft),
+                        ..
+                    }) if status == iced::event::Status::Ignored => Some(Message::SearchMove { delta: -1, vertical: false }),
                     iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
                         key: iced::keyboard::Key::Character(ref c),
                         modifiers,
                         ..
                     }) if status == iced::event::Status::Ignored && modifiers.control() && (c.eq_ignore_ascii_case("n") || c.eq_ignore_ascii_case("j")) => {
-                        Some(Message::SearchMove(1))
+                        Some(Message::SearchMove { delta: 1, vertical: true })
                     }
                     iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
                         key: iced::keyboard::Key::Character(ref c),
                         modifiers,
                         ..
                     }) if status == iced::event::Status::Ignored && modifiers.control() && (c.eq_ignore_ascii_case("p") || c.eq_ignore_ascii_case("k")) => {
-                        Some(Message::SearchMove(-1))
+                        Some(Message::SearchMove { delta: -1, vertical: true })
                     }
                     iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
                         key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Backspace),
@@ -7132,11 +7426,15 @@ impl cosmic::Application for App {
                     {
                         Some(Message::SearchType(text.to_string()))
                     }
-                    iced::Event::PlatformSpecific(iced::event::PlatformSpecific::Wayland(Wayland::Popup(
-                        iced::event::wayland::PopupEvent::Focused,
+                    iced::Event::PlatformSpecific(iced::event::PlatformSpecific::Wayland(
+                        Wayland::Popup(iced::event::wayland::PopupEvent::Focused, _, id)
+                        | Wayland::Layer(iced::event::wayland::LayerEvent::Focused, _, id),
+                    )) => Some(Message::PopupFocused(id)),
+                    iced::Event::PlatformSpecific(iced::event::PlatformSpecific::Wayland(Wayland::Layer(
+                        iced::event::wayland::LayerEvent::Done,
                         _,
                         id,
-                    ))) => Some(Message::PopupFocused(id)),
+                    ))) => Some(Message::Closed(id)),
                     _ => None,
                 }
             }),
@@ -7166,17 +7464,17 @@ impl cosmic::Application for App {
             subs.push(iced::time::every(Duration::from_secs(300)).map(|_| Message::ReadToday));
         }
         // Updates: hourly; the system's updater refreshes the package lists.
-        if !self.mode_widgets || self.prefs.is_pinned(Section::Status) {
+        if !self.mode_widgets || fullscreen_capable || self.prefs.is_pinned(Section::Status) {
             subs.push(iced::time::every(Duration::from_secs(3600)).map(|_| Message::CheckUpdates));
         }
         // ponytail: polls /proc for cameras every 3 s; inotify on /dev/video* if that costs.
-        if !self.mode_widgets || self.prefs.is_pinned(Section::Island) {
+        if !self.mode_widgets || fullscreen_capable || self.prefs.is_pinned(Section::Island) {
             subs.push(iced::time::every(Duration::from_secs(3)).map(|_| Message::CheckCamera));
         }
         if let Some(every) = self.frame_rate() {
             subs.push(iced::time::every(every).map(|_| Message::Frame));
         }
-        if !self.mode_widgets && (self.popup.is_some() || self.header_menu.is_some()) {
+        if self.popup.is_some() || self.header_menu.is_some() {
             subs.push(frost::subscription().map(|u| match u {
                 frost::Update::Panes(epoch, panes) => Message::Frost(epoch, panes),
                 frost::Update::Measured(id, size) => Message::MenuFrost(id, size),
@@ -7479,7 +7777,7 @@ impl cosmic::Application for App {
         if self.popup != Some(id) && self.closing.is_none_or(|(closing, _)| closing != id) {
             return text::body("").into();
         }
-        let layout = self.prefs.layout;
+        let layout = if self.mode_widgets { Layout::Fullscreen } else { self.prefs.layout };
         let main = self.page == Page::Main;
         let width = if main { self.main_width() } else { WIDTH };
         let content = if main {
@@ -7561,7 +7859,7 @@ impl cosmic::Application for App {
                 }
             }
             Layout::Fullscreen => {
-                let card = widget::mouse_area(container(body).max_height(self.screen.1 as f32 * 0.9)).on_press(Message::None);
+                let card = widget::mouse_area(container(body).max_height(self.popup_screen().1 as f32 * 0.9)).on_press(Message::None);
                 // No backdrop: the screen stays as it is around the cards,
                 // a click there still closes.
                 widget::mouse_area(container(card).center(Length::Fill)).on_press(Message::Close).into()

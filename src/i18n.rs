@@ -79,6 +79,7 @@ strings!(
     keyboard_settings,
     orbit_settings,
     sound_output,
+    amplification,
     no_events,
     no_calendar,
     add_accounts,

@@ -1072,6 +1072,7 @@ impl App {
         self.grid_drawer_open = self.prefs.desktop_stacks.is_empty();
         let id = window::Id::unique();
         self.grid_overlay = Some(id);
+        self.widgets_idle_since = None;
         let reconcile = self.reconcile_widgets();
         let overlay = get_layer_surface::<cosmic::Action<Message>>(SctkLayerSurfaceSettings {
             id,
@@ -1094,6 +1095,9 @@ impl App {
             return Task::none();
         };
         self.grid_drawer_open = false;
+        if self.popup.is_none() && self.prefs.desktop_stacks.is_empty() {
+            self.widgets_idle_since = Some(Instant::now());
+        }
         Task::batch([
             destroy_layer_surface::<cosmic::Action<Message>>(id),
             self.reconcile_widgets(),

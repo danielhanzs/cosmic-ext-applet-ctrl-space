@@ -289,7 +289,7 @@ fn the_search_is_drawn() {
         let name: String = query.chars().filter(|c| c.is_alphanumeric()).collect();
         let shot = popup(&app, &format!("search-{name}"), &theme);
         assert!(shot.colors() > 1, "\"{query}\" drawn: {} colors", shot.colors());
-        _ = app.update(Message::SearchMove(1));
+        _ = app.update(Message::SearchMove { delta: 1, vertical: true });
         _ = app.update(Message::SearchBack);
         draw(app.view_window(app.popup.expect("an open popup")), room(&app), &theme);
     }
@@ -345,7 +345,14 @@ fn the_header_menus_are_drawn() {
 /// editor over them.
 #[test]
 fn every_card_is_drawn_on_the_desktop() {
-    let (mut app, _) = App::init(app::Core::default(), Flags::Widgets { open_edit: false });
+    let (mut app, _) = App::init(
+        app::Core::default(),
+        Flags::Widgets {
+            open_edit: false,
+            open_fullscreen: false,
+            keyed: false,
+        },
+    );
     everything(&mut app);
     app.prefs.desktop_stacks.clear();
     for section in Section::ALL {

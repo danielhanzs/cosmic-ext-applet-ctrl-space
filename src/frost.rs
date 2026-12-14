@@ -207,6 +207,26 @@ pub fn region(panes: &[Pane], radius: f32) -> Vec<Rectangle> {
     panes.iter().flat_map(|pane| rounded(pane.bounds, radius).into_iter().filter_map(move |r| r.intersection(&pane.clip))).collect()
 }
 
+/// Coarse blur region while cards are moving: one inward-rounded whole-pixel
+/// rectangle per visible pane, avoiding dozens of corner slices per frame.
+pub fn region_inset(panes: &[Pane], inset: f32) -> Vec<Rectangle> {
+    panes
+        .iter()
+        .filter_map(|pane| {
+            let b = pane.bounds;
+            let pad = inset.max(0.0).min(b.width / 2.0).min(b.height / 2.0);
+            let left = (b.x + pad).ceil();
+            let top = (b.y + pad).ceil();
+            let right = (b.x + b.width - pad).floor();
+            let bottom = (b.y + b.height - pad).floor();
+            let (width, height) = (right - left, bottom - top);
+            (width > 0.0 && height > 0.0)
+                .then_some(Rectangle { x: left, y: top, width, height })
+                .and_then(|r| r.intersection(&pane.clip))
+        })
+        .collect()
+}
+
 /// A rounded rectangle as rectangles of whole pixels, all inside it: rows
 /// stepped in at the corners, and one for the straight middle.
 fn rounded(bounds: Rectangle, radius: f32) -> Vec<Rectangle> {
@@ -693,6 +713,16 @@ mod tests {
     #[test]
     fn fractional_bounds_go_inward() {
         assert_eq!(rounded(rect(0.4, 0.6, 10.2, 10.0), 0.0), vec![rect(1.0, 1.0, 9.0, 9.0)]);
+    }
+
+    #[test]
+    fn region_inset_emits_one_rect_per_visible_pane() {
+        let panes = [
+            Pane { bounds: rect(10.2, 20.4, 100.4, 60.2), clip: rect(0.0, 0.0, 500.0, 500.0) },
+            Pane { bounds: rect(0.0, -100.0, 100.0, 50.0), clip: rect(0.0, 0.0, 500.0, 500.0) },
+        ];
+        let rects = region_inset(&panes, 4.0);
+        assert_eq!(rects, vec![rect(15.0, 25.0, 91.0, 51.0)]);
     }
 
     /// No-op renderer for tests (iced's `impl Renderer for ()` is debug-only).

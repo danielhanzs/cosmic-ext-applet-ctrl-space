@@ -18,6 +18,7 @@ pub const SNAP_THRESHOLD: i32 = 18;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     ToggleEdit,
+    ToggleFullscreen(bool),
     Sync,
     PopupOpen(bool),
 }
@@ -30,6 +31,10 @@ struct WidgetsService {
 impl WidgetsService {
     async fn toggle_edit(&mut self) {
         _ = self.tx.try_send(Command::ToggleEdit);
+    }
+
+    async fn toggle_fullscreen(&mut self, keyed: bool) {
+        _ = self.tx.try_send(Command::ToggleFullscreen(keyed));
     }
 
     async fn sync(&mut self) {
@@ -96,6 +101,47 @@ pub fn read_panel_insets(output_name: &str) -> SafeInsets {
     let panels = cosmic::applet::cosmic_panel_config::CosmicPanelContainerConfig::load()
         .unwrap_or_else(|(_, partial)| partial);
     panel_insets_from(&panels, output_name)
+}
+
+/// Returns the single fixed monitor connector hosting Orbit's panel (or all
+/// panels if Orbit isn't listed), or `None` when panels span multiple/all
+/// outputs so the active monitor should be used instead.
+pub fn fullscreen_output_from(
+    panels: &cosmic::applet::cosmic_panel_config::CosmicPanelContainerConfig,
+) -> Option<String> {
+    use cosmic::applet::cosmic_panel_config::{CosmicPanelConfig, CosmicPanelOuput};
+    let has_orbit = |p: &&CosmicPanelConfig| {
+        p.plugins_center.as_ref().is_some_and(|v| v.iter().any(|id| id == crate::APP_ID))
+            || p.plugins_wings
+                .as_ref()
+                .is_some_and(|(a, b)| a.iter().chain(b.iter()).any(|id| id == crate::APP_ID))
+    };
+    let orbit_panels: Vec<_> = panels.config_list.iter().filter(has_orbit).collect();
+    let candidates = if orbit_panels.is_empty() {
+        panels.config_list.iter().collect()
+    } else {
+        orbit_panels
+    };
+    let mut pinned: Option<&str> = None;
+    for p in candidates {
+        match &p.output {
+            CosmicPanelOuput::Name(name) if !name.is_empty() => match pinned {
+                None => pinned = Some(name.as_str()),
+                Some(prev) if prev == name => {}
+                Some(_) => return None,
+            },
+            CosmicPanelOuput::All | CosmicPanelOuput::Active => return None,
+            _ => {}
+        }
+    }
+    pinned.map(str::to_string)
+}
+
+/// Preferred output connector for fullscreen mode, or `None` for the active output.
+pub fn fullscreen_output_name() -> Option<String> {
+    let panels = cosmic::applet::cosmic_panel_config::CosmicPanelContainerConfig::load()
+        .unwrap_or_else(|(_, partial)| partial);
+    fullscreen_output_from(&panels)
 }
 
 /// Clamps a stack's `(x, y)` inside the COSMIC safe work area with uniform `gap` edge inset.
@@ -206,7 +252,7 @@ pub async fn send_popup_open(open: bool) {
     _ = tokio::time::timeout(std::time::Duration::from_millis(600), call).await;
 }
 
-fn spawn_daemon(open_edit: bool) {
+fn spawn_daemon(open_edit: bool, open_fullscreen: bool, keyed: bool) {
     let Ok(exe) = std::env::current_exe() else {
         tracing::warn!("cannot determine current executable to launch widgets daemon");
         return;
@@ -225,6 +271,12 @@ fn spawn_daemon(open_edit: bool) {
     if open_edit {
         cmd.arg("--edit");
     }
+    if open_fullscreen {
+        cmd.arg("--fullscreen");
+    }
+    if keyed {
+        cmd.arg("--keyed");
+    }
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -237,14 +289,35 @@ fn spawn_daemon(open_edit: bool) {
 pub fn ensure_running(open_edit: bool) {
     std::thread::spawn(move || {
         if !try_call(if open_edit { "ToggleEdit" } else { "Ping" }, &()) {
-            spawn_daemon(open_edit);
+            spawn_daemon(open_edit, false, false);
         }
     });
 }
 
-/// Entrypoint for `--widgets` (and optional `--edit`).
-pub fn toggle_edit_or_run(open_edit: bool) -> cosmic::iced::Result {
-    if try_call(if open_edit { "ToggleEdit" } else { "Sync" }, &()) {
+/// Toggles the GPU fullscreen layer-shell popup on the `--widgets` daemon,
+/// spawning the daemon if it isn't running yet.
+pub async fn toggle_fullscreen(keyed: bool) {
+    let call = async {
+        let bus = crate::bus::session().await?;
+        bus.call_method(Some(NAME), PATH, Some(NAME), "ToggleFullscreen", &(keyed,)).await?;
+        zbus::Result::Ok(())
+    };
+    if !matches!(tokio::time::timeout(std::time::Duration::from_millis(600), call).await, Ok(Ok(()))) {
+        spawn_daemon(false, true, keyed);
+    }
+}
+
+/// Entrypoint for `--widgets` (and optional `--edit` / `--fullscreen` / `--keyed`).
+pub fn run_or_signal(open_edit: bool, open_fullscreen: bool, keyed: bool) -> cosmic::iced::Result {
+    if open_edit {
+        if try_call("ToggleEdit", &()) {
+            return Ok(());
+        }
+    } else if open_fullscreen {
+        if try_call("ToggleFullscreen", &(keyed,)) {
+            return Ok(());
+        }
+    } else if try_call("Sync", &()) {
         return Ok(());
     }
 
@@ -255,7 +328,14 @@ pub fn toggle_edit_or_run(open_edit: bool) -> cosmic::iced::Result {
         .transparent(true)
         .client_decorations(false);
 
-    app::run::<crate::app::App>(settings, crate::app::Flags::Widgets { open_edit })
+    app::run::<crate::app::App>(
+        settings,
+        crate::app::Flags::Widgets {
+            open_edit,
+            open_fullscreen,
+            keyed,
+        },
+    )
 }
 
 #[cfg(test)]
@@ -293,5 +373,34 @@ mod tests {
             clamp_stack_pos(screen, insets, gap, w, -50, 2000),
             (68, 1440 - 44 - 80 - 8)
         );
+    }
+
+    #[test]
+    fn fullscreen_output_prefers_orbit_panel_single_monitor() {
+        use cosmic::applet::cosmic_panel_config::{
+            CosmicPanelConfig, CosmicPanelContainerConfig, CosmicPanelOuput,
+        };
+        let mut panel = CosmicPanelConfig::default();
+        panel.name = "Panel".into();
+        panel.output = CosmicPanelOuput::Name("HDMI-A-1".into());
+        panel.plugins_wings = Some((vec![], vec![crate::APP_ID.into()]));
+
+        let mut dock = CosmicPanelConfig::default();
+        dock.name = "Dock".into();
+        dock.output = CosmicPanelOuput::All;
+
+        // Orbit is on a panel fixed to HDMI-A-1 (even though Dock is on All) -> HDMI-A-1.
+        let cfg = CosmicPanelContainerConfig {
+            config_list: vec![panel.clone(), dock.clone()],
+        };
+        assert_eq!(fullscreen_output_from(&cfg).as_deref(), Some("HDMI-A-1"));
+
+        // Orbit's panel spans All outputs -> None (use active monitor).
+        let mut all_panel = panel.clone();
+        all_panel.output = CosmicPanelOuput::All;
+        let cfg_all = CosmicPanelContainerConfig {
+            config_list: vec![all_panel, dock],
+        };
+        assert_eq!(fullscreen_output_from(&cfg_all), None);
     }
 }

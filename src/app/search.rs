@@ -44,13 +44,17 @@ fn app_rank(words: &[&str], app: &crate::apps::DesktopApp) -> Option<u8> {
     }
 }
 
-/// Results under a caption, `slots` deciding how many go side by side (1 to 3).
-fn hits_grid<'a>(caption: &'static str, slots: usize, cells: Vec<Element<'a, Message>>) -> Element<'a, Message> {
-    let per_row = match slots {
+fn grid_columns(slots: usize) -> usize {
+    match slots {
         0..=2 => 1,
         3..=4 => 2,
         _ => 3,
-    };
+    }
+}
+
+/// Results under a caption, `slots` deciding how many go side by side (1 to 3).
+fn hits_grid<'a>(caption: &'static str, slots: usize, cells: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+    let per_row = grid_columns(slots);
     let mut column = widget::Column::new().spacing(4).push(text::caption(caption));
     let mut cells = cells.into_iter().map(|cell| container(cell).width(Length::Fill).into()).peekable();
     while cells.peek().is_some() {
@@ -347,15 +351,28 @@ impl App {
         hits
     }
 
-    /// Moves keyboard selection up/down through search results, wrapping around.
-    pub(super) fn search_move(&mut self, delta: isize) {
-        let len = self.navigable_hits().len();
+    fn search_grid_cols(&self) -> usize {
+        let fit = self.columns();
+        let search_col = (0..fit)
+            .rev()
+            .max_by_key(|&c| self.prefs.column_slots(c))
+            .unwrap_or(0);
+        grid_columns(self.prefs.column_slots(search_col) as usize)
+    }
+
+    /// Moves keyboard selection through search results, wrapping around.
+    /// Left/Right step linearly by 1; Up/Down step by grid row inside multi-column
+    /// window/app grids so arrow navigation matches the visual layout.
+    pub(super) fn search_move(&mut self, delta: isize, vertical: bool) {
+        let hits = self.navigable_hits();
+        let len = hits.len();
         if len == 0 {
             self.search_selected = 0;
             return;
         }
-        let cur = self.search_selected.min(len - 1) as isize;
-        self.search_selected = (cur + delta).rem_euclid(len as isize) as usize;
+        let cur = self.search_selected.min(len - 1);
+        let cols = if vertical { self.search_grid_cols() } else { 1 };
+        self.search_selected = step_search_index(&hits, cur, delta, cols);
     }
 
     /// The result the keys stand on: which it is (to light it) and what
@@ -497,6 +514,51 @@ impl App {
     }
 }
 
+fn same_grid_kind(a: SelectedHit, b: SelectedHit) -> bool {
+    matches!(
+        (a, b),
+        (SelectedHit::Window(_), SelectedHit::Window(_)) | (SelectedHit::App(_), SelectedHit::App(_))
+    )
+}
+
+fn step_search_index(hits: &[(SelectedHit, Message)], cur: usize, delta: isize, cols: usize) -> usize {
+    let len = hits.len();
+    if len == 0 {
+        return 0;
+    }
+    let cur = cur.min(len - 1);
+    if cols <= 1 || delta == 0 {
+        return (cur as isize + delta).rem_euclid(len as isize) as usize;
+    }
+    let kind = hits[cur].0;
+    if matches!(kind, SelectedHit::Window(_) | SelectedHit::App(_)) {
+        let mut start = cur;
+        while start > 0 && same_grid_kind(hits[start - 1].0, kind) {
+            start -= 1;
+        }
+        let mut end = cur + 1;
+        while end < len && same_grid_kind(hits[end].0, kind) {
+            end += 1;
+        }
+        let local = cur - start;
+        let count = end - start;
+        if delta > 0 {
+            if local + cols < count {
+                return start + local + cols;
+            }
+            if local / cols < (count - 1) / cols {
+                return end - 1;
+            }
+            return end % len;
+        }
+        if local >= cols {
+            return start + local - cols;
+        }
+        return (start as isize - 1).rem_euclid(len as isize) as usize;
+    }
+    (cur as isize + delta).rem_euclid(len as isize) as usize
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -547,5 +609,28 @@ mod tests {
         assert!(matches("wifi set", "Wi-Fi Settings"));
         assert!(matches("beallitas halozat", "Hálózati beállítások"));
         assert!(!matches("wifi bluetooth", "Wi-Fi Settings"));
+    }
+
+    #[test]
+    fn arrow_navigation_steps_horizontally_and_by_grid_row() {
+        let hits = vec![
+            (SelectedHit::Quick, Message::None),
+            (SelectedHit::App(0), Message::None),
+            (SelectedHit::App(1), Message::None),
+            (SelectedHit::App(2), Message::None),
+            (SelectedHit::App(3), Message::None),
+            (SelectedHit::App(4), Message::None),
+            (SelectedHit::Settings(0), Message::None),
+        ];
+        // Left/right (cols = 1) step linearly and wrap.
+        assert_eq!(step_search_index(&hits, 0, 1, 1), 1);
+        assert_eq!(step_search_index(&hits, 1, 1, 1), 2);
+        assert_eq!(step_search_index(&hits, 0, -1, 1), 6);
+        // Up/down (cols = 3) step by row inside the 3-wide app grid.
+        assert_eq!(step_search_index(&hits, 1, 1, 3), 4); // App(0) -> App(3)
+        assert_eq!(step_search_index(&hits, 3, 1, 3), 5); // App(2) -> App(4) (clamped to partial row)
+        assert_eq!(step_search_index(&hits, 4, 1, 3), 6); // App(3) (last row) -> Settings(0)
+        assert_eq!(step_search_index(&hits, 4, -1, 3), 1); // App(3) -> App(0)
+        assert_eq!(step_search_index(&hits, 2, -1, 3), 0); // App(1) (first row) -> Quick
     }
 }

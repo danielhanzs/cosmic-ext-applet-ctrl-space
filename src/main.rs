@@ -86,10 +86,12 @@ fn main() -> cosmic::iced::Result {
     if args.next().is_some() {
         return settings::run(args.next());
     }
-    // `--widgets [--edit]`: desktop widgets daemon on layer-shell surfaces (GPU rendered).
+    // `--widgets [--edit] [--fullscreen] [--keyed]`: desktop widgets and GPU fullscreen daemon on layer-shell surfaces.
     if std::env::args().any(|a| a == "--widgets") {
         let edit = std::env::args().any(|a| a == "--edit");
-        return widgets::toggle_edit_or_run(edit);
+        let fullscreen = std::env::args().any(|a| a == "--fullscreen");
+        let keyed = std::env::args().any(|a| a == "--keyed");
+        return widgets::run_or_signal(edit, fullscreen, keyed);
     }
     // The panel's nested Wayland server gives applets no GPU access, so
     // wgpu would fall back to llvmpipe. Keep the applet in software while

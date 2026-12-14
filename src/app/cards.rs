@@ -1351,24 +1351,44 @@ impl App {
             }
             column
         };
-        let level = |icon: &'static str, mute: Message, value: f32, set: fn(f32) -> Message| {
+        let level = |icon: &'static str, mute: Message, value: f32, max: f32, amplify: bool, set: fn(f32) -> Message| {
+            let mut slider = widget::slider(0.0..=max, value.min(max), set).step(0.01_f32).on_release(Message::Released);
+            if amplify {
+                slider = slider.breakpoints(&[1.0_f32]);
+            }
             widget::Row::new()
                 .spacing(8)
                 .align_y(Alignment::Center)
                 .push(button::icon(icon::from_name(icon)).class(style::card_button()).padding(6).on_press(mute))
-                .push(wheeled(widget::slider(0.0..=1.0, value, set).step(0.01_f32).on_release(Message::Released).into(), value, 0.0, 0.05, set))
+                .push(wheeled(slider.into(), value, 0.0, max, 0.05, set))
                 .push(percent(value))
         };
         let mut column = self
             .card_head(named("audio-volume-high-symbolic"), T.section_audio, None)
             .spacing(6)
-            .push(level(volume_icon(self.audio.muted, self.audio.volume), Message::Mute, self.audio.volume, Message::Volume))
-            .push(device(&self.audio.outputs, false));
+            .push(level(
+                volume_icon(self.audio.muted, self.audio.volume),
+                Message::Mute,
+                self.audio.volume,
+                self.sink_max(),
+                self.amplify_sink,
+                Message::Volume,
+            ))
+            .push(device(&self.audio.outputs, false))
+            .push(container(switch(T.amplification, self.amplify_sink, Message::AmplifySink)).padding([2, 4]));
         if !self.audio.inputs.is_empty() {
             let mic = if self.audio.mic_muted { "microphone-sensitivity-muted-symbolic" } else { "audio-input-microphone-symbolic" };
             column = column
-                .push(level(mic, Message::TileClick(Tile::Mic), self.audio.mic_volume, Message::MicVolume))
-                .push(device(&self.audio.inputs, true));
+                .push(level(
+                    mic,
+                    Message::TileClick(Tile::Mic),
+                    self.audio.mic_volume,
+                    self.source_max(),
+                    self.amplify_source,
+                    Message::MicVolume,
+                ))
+                .push(device(&self.audio.inputs, true))
+                .push(container(switch(T.amplification, self.amplify_source, Message::AmplifySource)).padding([2, 4]));
         }
         column.push(self.mixer()).into()
     }
@@ -2596,6 +2616,7 @@ impl App {
         if self.audio.streams.is_empty() {
             column = column.push(container(text::caption(T.no_apps_playing)).padding([0, 4]));
         }
+        let max = self.sink_max();
         for stream in &self.audio.streams {
             let level = match self.stream_drag {
                 Some((index, level)) if index == stream.index => level,
@@ -2603,6 +2624,12 @@ impl App {
             };
             let mute = if stream.muted { "audio-volume-muted-symbolic" } else { "audio-volume-high-symbolic" };
             let index = stream.index;
+            let mut slider = widget::slider(0.0..=max, level.min(max), move |v| Message::StreamVolume(index, v))
+                .step(0.01_f32)
+                .on_release(Message::StreamRelease);
+            if self.amplify_sink {
+                slider = slider.breakpoints(&[1.0_f32]);
+            }
             column = column.push(
                 widget::Column::new()
                     .spacing(2)
@@ -2619,12 +2646,10 @@ impl App {
                             .align_y(Alignment::Center)
                             .push(button::icon(icon::from_name(mute)).class(style::card_button()).padding(4).on_press(Message::StreamMute(index)))
                             .push(wheeled(
-                                widget::slider(0.0..=1.0, level, move |v| Message::StreamVolume(index, v))
-                                    .step(0.01_f32)
-                                    .on_release(Message::StreamRelease)
-                                    .into(),
+                                slider.into(),
                                 level,
                                 0.0,
+                                max,
                                 0.05,
                                 move |v| Message::StreamVolume(index, v),
                             ))
