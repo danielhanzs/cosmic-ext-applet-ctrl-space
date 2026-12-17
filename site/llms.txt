@@ -1,0 +1,58 @@
+# Orbit
+
+> Orbit (cosmic-ext-applet-orbit) is a free, open-source quick settings and control center applet for the COSMIC desktop on Linux (Pop!_OS and others). One popup on the panel holds quick toggles, sliders, a calendar, the weather, notifications, media controls, to-dos and developer cards. Written in Rust with libcosmic, licensed GPL-3.0, by Dániel Hánzs. Unofficial community project, not made or endorsed by System76.
+
+## Key facts
+
+- Name: Orbit; application ID `io.github.danielhanzs.CosmicExtAppletOrbit`; binary `cosmic-ext-applet-orbit`
+- Latest version: 2.4.0, released 2026-12-17
+- Platform: Linux with the COSMIC desktop 1.11 or newer (Wayland)
+- Price: free; license: GNU GPL-3.0
+- Language: Rust (1.93 or newer to build); toolkit: libcosmic / iced
+- Translations: 76 languages
+- Install: COSMIC Store (Flatpak), listed under Applets; or build from source with `./install.sh`
+- After installing: COSMIC Settings → Desktop → Panel → Applets → Add applet → Orbit
+- Privacy: only the weather goes online (Open-Meteo, for the places you pick, no account); everything else stays on your computer
+- Author: Dániel Hánzs (GitHub: danielhanzs), https://dhanzs.dev
+
+## What it does
+
+- Quick tiles: Wi-Fi, Bluetooth, VPN, power mode, Do not disturb, dark style, airplane mode, hotspot, keep awake, tiling, Game Mode, screen recording, screenshot, color picker, Screen OCR, keyboard layout, DNS, displays, drives, and tiles that run your own commands
+- Sliders: volume, screen and external monitor brightness (DDC/CI), keyboard backlight; per-app volumes
+- Cards: calendar with meetings and Join buttons, weather with air quality and pollen, notifications, media, to-dos, notes, world clocks, alarms and timers, habits, clipboard history, open windows, recent files, phone (KDE Connect), Home Assistant
+- Developer cards: system monitor, Git projects, uptime and ping, backups, Tailscale, Docker Compose, systemd services, SSH hosts, open ports, libvirt virtual machines, AI coding assistant usage (Claude Code, Codex, Antigravity)
+- Layouts: dropdown, side panel or fullscreen, in one to three columns; one surface or separate islands; cards pinned to the desktop as widget stacks
+- Scenes: one tile sets several things at once, also by themselves at a time or on an event
+- Launcher search: type in the popup to find apps, windows, settings, or to calculate
+
+## New in 2.4.0
+
+- Every panel icon and every tile's icon is set on its own: off, when active, or always shown (faint while idle)
+- The icons' order is set by dragging them on the panel preview in the settings
+- A right click on a panel icon opens only that icon's card or page; on a screenshot, workspaces, color picker or OCR icon it runs the action
+- To-dos in groups and as a tree by drag and drop; task lists (Google, Nextcloud) show as groups
+- The tasks card scrolls after a set number of rows and can be sorted by due date, newest, oldest or name
+- The fullscreen layout keeps clear of a top panel when a dock is present
+
+## New in 2.3.0 (2026-12-14)
+
+- The fullscreen layout runs on a direct GPU layer-shell surface; opened with the Super key it is ready to type in at once, and it opens on the monitor the panel is set to
+- Volume up to 150% (overamplification) for the output and the microphone, in step with COSMIC Settings
+- Search results are walked with all four arrow keys, left and right too, along the grid
+
+## Links
+
+- [Website](https://orbit.dhanzs.dev/): overview, screenshots, clips of every card, install steps
+- [Source code](https://github.com/danielhanzs/cosmic-ext-applet-orbit): Rust sources, issues
+- [README](https://github.com/danielhanzs/cosmic-ext-applet-orbit#readme): full feature list, installation, optional packages
+- [Changelog](https://github.com/danielhanzs/cosmic-ext-applet-orbit/blob/main/CHANGELOG.md): what changed in each release
+- [Releases](https://github.com/danielhanzs/cosmic-ext-applet-orbit/releases): tagged versions
+- [Roadmap](https://github.com/danielhanzs/cosmic-ext-applet-orbit/blob/main/ROADMAP.md): what is planned
+- [Developer guide](https://github.com/danielhanzs/cosmic-ext-applet-orbit/blob/main/docs/development.md): building, testing, screenshots
+- [Security policy](https://github.com/danielhanzs/cosmic-ext-applet-orbit/blob/main/SECURITY.md)
+- [Author's site](https://dhanzs.dev/orbit): project deep dive
+
+## Optional
+
+- [Sponsor on GitHub](https://github.com/sponsors/danielhanzs)
+- [Ko-fi](https://ko-fi.com/danielhanzs)

@@ -74,3 +74,34 @@
 - Icons of tiles that are not on the controls card refresh some of their
   state (DNS, Game Mode, keyboard backlight) when the popup opens.
 - User-made tiles and scenes do not run on a right click.
+
+## 2.3.0 — 2026-12-14
+
+### Fullscreen
+
+- **Drawn on the GPU.** The fullscreen layout runs on a direct GPU (wgpu)
+  layer-shell surface with the keyboard to itself, so opened with the Super
+  key it is ready to type in at once.
+- It opens on the monitor the panel is set to, when that is a single output.
+- No dark backdrop and whole-screen blur any more: the cards are frosted on
+  their own, as in the other layouts, which is lighter to draw.
+- The GPU helper process exits after 30 seconds when no desktop widgets are
+  pinned, and thumbnail caches that are no longer pinned are dropped on close.
+
+### Sound
+
+- **Volume up to 150%.** Overamplification for the output and the
+  microphone, in step with the setting in COSMIC Settings, with a stop at
+  100% on the sliders; the app mixer's streams follow it too.
+
+### Search
+
+- **All four arrow keys.** Left and right move through the results as well,
+  and up and down follow the grid.
+
+### Fixes
+
+- Typing to search works straight after opening the popup with a click: the
+  popup no longer asks for a grab, and the panel button opens on release.
+- Smoother entrance: coarse blur rectangles while the cards come in, exact
+  rounded corners once they have settled.
