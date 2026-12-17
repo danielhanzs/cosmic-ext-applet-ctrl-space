@@ -17,7 +17,7 @@ use crate::{
     app::{Suggestion, Tile, section_name},
     flourish,
     config::{Custom, SCENE_ICONS, Scene, ScriptCard, Trigger, WidgetLayer},
-    config::{BarLabel, Detail, Entrance, HourStyle, Layout, Measure, Palette, PanelIcons, Prefs, Section, Spacing, TileStyle, WifiBadge},
+    config::{BarLabel, Detail, Entrance, HourStyle, Layout, Measure, Palette, PanelItem, PanelShow, Prefs, Section, Spacing, TileStyle, WifiBadge},
     i18n::{self, T},
     usage::{self, AntigravityStatus, ClaudeStatus, CodexStatus},
     weather, widgets,
@@ -95,6 +95,8 @@ pub enum Sub {
     YourTiles,
     /// Under the controls card's: scenes.
     Scenes,
+    /// Under the panel's page: what shows on the panel, each thing and tile.
+    PanelShown,
 }
 
 impl Sub {
@@ -108,6 +110,7 @@ impl Sub {
             Sub::TileStyle => T.tile_style,
             Sub::YourTiles => T.your_tiles,
             Sub::Scenes => T.scenes,
+            Sub::PanelShown => T.show_on_panel,
         }
     }
 
@@ -218,6 +221,10 @@ pub enum Message {
     /// The pointer left that tile: let go now, nothing moves.
     TileDragOut(usize),
     TileDragEnd,
+    PanelDragStart(usize),
+    PanelDragOver(usize),
+    PanelDragOut(usize),
+    PanelDragEnd,
     ShowTile(Tile, bool),
     ResetTiles,
     /// The user's own tiles: one opened to change (none: a new one), its
@@ -395,6 +402,9 @@ pub struct Settings {
     claude_setup_error: Option<String>,
     tile_drag: Option<usize>,
     tile_over: Option<usize>,
+    /// One of the panel's icons being dragged to another's place, and the one it's over.
+    panel_drag: Option<usize>,
+    panel_over: Option<usize>,
     /// The user's own tiles: kept apart from the shared settings (see
     /// `Prefs::custom`), read and written here as the applet does.
     custom: Vec<Custom>,
@@ -1381,39 +1391,6 @@ impl Settings {
     /// What the panel shows: general layout, optional indicators, and alerts.
     fn panel(&self) -> Element<'_, Message> {
         let p = &self.prefs;
-        // The weather's place is set on its card's page, wanted here too.
-        let weather_controls = widget::Row::new()
-            .spacing(8)
-            .align_y(Alignment::Center)
-            .push(tip(
-                button::icon(icon::from_name("preferences-system-symbolic")).on_press(Message::Sub(Some(Sub::Card(Section::Weather)))),
-                T.card_settings,
-                widget::tooltip::Position::Top,
-            ))
-            .push(switch(p.weather_panel, |p, on| p.weather_panel = on));
-        let usage_controls = widget::Row::new()
-            .spacing(8)
-            .align_y(Alignment::Center)
-            .push(tip(
-                button::icon(icon::from_name("preferences-system-symbolic")).on_press(Message::Sub(Some(Sub::Card(Section::Usage)))),
-                T.card_settings,
-                widget::tooltip::Position::Top,
-            ))
-            .push(switch((p.sections.contains(&Section::Usage) || p.is_pinned(Section::Usage)) && p.usage_panel, |p, on| {
-                p.usage_panel = on;
-                if on && !p.sections.contains(&Section::Usage) && !p.is_pinned(Section::Usage) {
-                    p.sections.push(Section::Usage);
-                }
-            }));
-        let meeting_controls = widget::Row::new()
-            .spacing(8)
-            .align_y(Alignment::Center)
-            .push(tip(
-                button::icon(icon::from_name("preferences-system-symbolic")).on_press(Message::Sub(Some(Sub::Card(Section::Calendar)))),
-                T.card_settings,
-                widget::tooltip::Position::Top,
-            ))
-            .push(switch(p.meeting_panel, |p, on| p.meeting_panel = on));
         let mut alerts = settings::section()
             .title(T.panel_alerts)
             .add(
@@ -1454,7 +1431,6 @@ impl Settings {
                 .add(settings::item(T.clock_weekday, switch(p.clock_weekday, |p, on| p.clock_weekday = on)))
                 .add(settings::item(T.clock_seconds, switch(p.clock_seconds, |p, on| p.clock_seconds = on)))
                 .add(settings::item(T.calendar_week, switch(p.clock_week, |p, on| p.clock_week = on)))
-                .add(settings::item(T.clock_middle, switch(p.clock_middle, |p, on| p.clock_middle = on)))
                 .add(if p.clocks.is_empty() {
                     settings::item::builder(T.clock_zone).description(T.clock_zone_hint).control(tip(
                         button::icon(icon::from_name("preferences-system-symbolic"))
@@ -1476,51 +1452,11 @@ impl Settings {
         }
         settings::view_column(vec![
             self.panel_preview(),
-            settings::section()
-                .title(T.show_on_panel)
-                .add(settings::item(T.net_panel, switch(p.net_panel, |p, on| p.net_panel = on)))
-                .add(settings::item(T.battery_time_panel, switch(p.battery_time_panel, |p, on| p.battery_time_panel = on)))
-                .add(settings::item::builder(T.weather).description(T.weather_panel_hint).control(weather_controls))
-                .add(
-                    settings::item::builder(T.pomodoro)
-                        .description(T.pomodoro_panel_hint)
-                        .control(switch(p.pomodoro_panel, |p, on| p.pomodoro_panel = on)),
-                )
-                .add(
-                    settings::item::builder(T.headphones_battery)
-                        .description(T.headphones_battery_hint)
-                        .control(switch(p.bt_battery_panel, |p, on| p.bt_battery_panel = on)),
-                )
-                .add(
-                    settings::item::builder(T.section_usage)
-                        .description(T.usage_panel_hint)
-                        .control(usage_controls),
-                )
-                .add(
-                    settings::item::builder(T.next_meeting)
-                        .description(T.next_meeting_hint)
-                        .control(meeting_controls),
-                )
-                .add_maybe(p.meeting_panel.then(|| {
-                    settings::item(
-                        T.meeting_ahead,
-                        pick(vec![(5u8, "5 min"), (10, "10 min"), (15, "15 min")], p.meeting_ahead, |p, v| p.meeting_ahead = v),
-                    )
-                }))
-                .add_maybe((!p.desktop_stacks.is_empty()).then(|| {
-                    settings::item::builder(T.desktop_hide_panel_info)
-                        .description(T.desktop_hide_panel_info_hint)
-                        .control(switch(p.desktop_hide_panel_info, |p, on| p.set_desktop_hide_panel_info(on)))
-                }))
-                .into(),
+            // What shows, each thing and tile: a page of its own, as it's long.
+            settings::section().add(go_next(T.show_on_panel, None, "view-list-symbolic", Sub::PanelShown)).into(),
             clock.into(),
             settings::section()
                 .title(T.icons)
-                .add(settings::item::builder(T.panel_icons).description(T.panel_icons_hint).flex_control(segments(
-                    vec![(PanelIcons::None, T.icons_none), (PanelIcons::Active, T.icons_active), (PanelIcons::All, T.icons_all)],
-                    p.panel_icons,
-                    |p, v| p.panel_icons = v,
-                )))
                 // A dropdown, not segments: four of them don't fit beside the
                 // label, and wrapped under it they sat left-aligned and spilled
                 // out of narrow windows.
@@ -1542,6 +1478,100 @@ impl Settings {
             self.shortcut(),
         ])
         .into()
+    }
+
+    /// What shows on the panel: its own things, then the tiles' icons, each
+    /// set by itself.
+    fn panel_shown(&self) -> Element<'_, Message> {
+        let p = &self.prefs;
+        // When each thing shows (`Prefs::panel_show`). One that comes and
+        // goes: never, while there's something to it, or always; the others
+        // are there or not.
+        let shown = |item: PanelItem| -> Element<'static, Message> {
+            let now = p.panel_show(item);
+            // (The assistants' meter while active: with its card only.)
+            let carded = p.sections.contains(&Section::Usage) || p.is_pinned(Section::Usage);
+            let now = if item == PanelItem::Usage && now == PanelShow::Active && !carded { PanelShow::Never } else { now };
+            if item.comes_and_goes() {
+                show_pick(now, move |p, show| {
+                    p.set_panel_show(item, show);
+                    if item == PanelItem::Usage && show == PanelShow::Active && !p.sections.contains(&Section::Usage) && !p.is_pinned(Section::Usage) {
+                        p.sections.push(Section::Usage);
+                    }
+                })
+            } else {
+                widget::toggler(now != PanelShow::Never)
+                    .on_toggle(move |on| set(move |p| p.set_panel_show(item, if on { PanelShow::Active } else { PanelShow::Never })))
+                    .into()
+            }
+        };
+        // With the way to its card's settings, where more of it is set.
+        let carded = |item: PanelItem, card: Section| -> Element<'static, Message> {
+            widget::Row::new()
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .push(tip(
+                    button::icon(icon::from_name("preferences-system-symbolic")).on_press(Message::Sub(Some(Sub::Card(card)))),
+                    T.card_settings,
+                    widget::tooltip::Position::Top,
+                ))
+                .push(shown(item))
+                .into()
+        };
+        let row = |item: PanelItem| {
+            let (glyph, name) = panel_item_label(item);
+            settings::item::builder(name).icon(icon::icon(glyph).size(20))
+        };
+        // One list: the panel's own things, then the tiles' icons (the
+        // controls' card's first, as they stand there, then the others; not
+        // the ones the panel has a sign for anyway).
+        let shown_section = settings::section()
+                .add(row(PanelItem::Notifications).control(shown(PanelItem::Notifications)))
+                .add(row(PanelItem::Meeting).description(T.next_meeting_hint).control(carded(PanelItem::Meeting, Section::Calendar)))
+                .add_maybe(p.meeting_panel.then(|| {
+                    settings::item(
+                        T.meeting_ahead,
+                        pick(vec![(5u8, "5 min"), (10, "10 min"), (15, "15 min")], p.meeting_ahead, |p, v| p.meeting_ahead = v),
+                    )
+                }))
+                .add(row(PanelItem::Camera).control(shown(PanelItem::Camera)))
+                .add(row(PanelItem::Microphone).control(shown(PanelItem::Microphone)))
+                .add(row(PanelItem::Recording).control(shown(PanelItem::Recording)))
+                .add(row(PanelItem::Pomodoro).description(T.pomodoro_panel_hint).control(shown(PanelItem::Pomodoro)))
+                .add(row(PanelItem::Vpn).control(shown(PanelItem::Vpn)))
+                .add(row(PanelItem::Bluetooth).control(shown(PanelItem::Bluetooth)))
+                .add(
+                    settings::item::builder(T.headphones_battery)
+                        .description(T.headphones_battery_hint)
+                        .control(switch(p.bt_battery_panel, |p, on| p.bt_battery_panel = on)),
+                )
+                .add(row(PanelItem::Network).control(shown(PanelItem::Network)))
+                .add(row(PanelItem::Speed).control(shown(PanelItem::Speed)))
+                .add(row(PanelItem::Volume).control(shown(PanelItem::Volume)))
+                .add(row(PanelItem::Battery).control(shown(PanelItem::Battery)))
+                .add(settings::item(T.battery_time_panel, switch(p.battery_time_panel, |p, on| p.battery_time_panel = on)))
+                .add(row(PanelItem::Usage).description(T.usage_panel_hint).control(carded(PanelItem::Usage, Section::Usage)))
+                .add(row(PanelItem::Weather).description(T.weather_panel_hint).control(carded(PanelItem::Weather, Section::Weather)));
+        let tiles = p.tiles.iter().copied().chain(self.hidden_tiles()).filter(|t| !t.has_status_icon());
+        let shown_section = tiles
+            .fold(shown_section, |section, tile| {
+                let now = p.tile_show(tile);
+                // One that only does something is never on: there or not.
+                let control: Element<'static, Message> = if tile.is_shortcut() {
+                    widget::toggler(now != PanelShow::Never)
+                        .on_toggle(move |on| set(move |p| p.set_tile_show(tile, if on { PanelShow::Always } else { PanelShow::Never })))
+                        .into()
+                } else {
+                    show_pick(now, move |p, show| p.set_tile_show(tile, show))
+                };
+                section.add(settings::item::builder(self.tile_name(tile)).icon(icon::icon(self.tile_icon(tile)).size(20)).control(control))
+            })
+            .add_maybe((!p.desktop_stacks.is_empty()).then(|| {
+                settings::item::builder(T.desktop_hide_panel_info)
+                    .description(T.desktop_hide_panel_info_hint)
+                    .control(switch(p.desktop_hide_panel_info, |p, on| p.set_desktop_hide_panel_info(on)))
+            }));
+        shown_section.into()
     }
 
     /// How to open the popup from the keyboard: COSMIC's custom shortcuts run a command.
@@ -1579,86 +1609,133 @@ impl Settings {
         let with_text = |handle: icon::Handle, label: String| -> Element<'static, Message> {
             widget::Row::new().spacing(4).align_y(Alignment::Center).push(glyph(handle, false)).push(text::body(label)).into()
         };
-        // As on the panel: what comes and goes first, what's always there
-        // after, the readouts and the clock last; each a group.
-        let mut groups = Vec::new();
-        // The clock, when it's to stand in the middle.
-        let mut middle: Option<Element<'static, Message>> = None;
-        let mut items = Vec::new();
-        if p.meeting_panel && !p.hidden_on_panel(Section::Calendar) {
-            items.push(with_text(named("x-office-calendar-symbolic"), format!("{} · 5 min", T.meeting_sample)));
-        }
-        if p.pomodoro_panel && !p.hidden_on_panel(Section::Controls) {
-            items.push(text::body("24:13").into());
-        }
-        // A tile that's on (Do not disturb): with only those shown, it comes and goes.
-        if !p.hidden_on_panel(Section::Controls) && p.panel_icons == PanelIcons::Active {
-            items.push(glyph(named("notification-disabled-symbolic"), false));
-        }
-        groups.push(std::mem::take(&mut items));
-        items.push(glyph(named("network-wireless-signal-excellent-symbolic"), false));
-        if p.net_panel && !p.hidden_on_panel(Section::System) {
-            items.push(text::body("↓1.2M ↑85K").into());
-        }
-        items.push(glyph(named("audio-volume-high-symbolic"), false));
-        // All of them: the one that's on, and two that are off.
-        if !p.hidden_on_panel(Section::Controls) && p.panel_icons == PanelIcons::All {
-            items.push(glyph(named("notification-disabled-symbolic"), false));
-            items.push(glyph(named("airplane-mode-symbolic"), true));
-            items.push(glyph(crate::icons::dark_style(), true));
-        }
-        if p.battery_time_panel && !p.hidden_on_panel(Section::Status) {
-            items.push(with_text(crate::icons::battery(64.0, false, false), "2:10".into()));
-        } else {
-            items.push(glyph(crate::icons::battery(64.0, false, false), false));
-        }
-        groups.push(std::mem::take(&mut items));
-        if (p.sections.contains(&Section::Usage) || p.is_pinned(Section::Usage)) && p.usage_panel && !p.hidden_on_panel(Section::Usage) {
-            items.push(with_text(crate::icons::meter(42.0, 18.0), "42%".into()));
-        }
-        if p.weather_panel && !p.hidden_on_panel(Section::Weather) {
-            items.push(with_text(named("weather-few-clouds-symbolic"), "12°".into()));
-        }
-        if p.clock {
-            let now = jiff::ZonedDateTime::now();
-            let mut clock = match (p.clock_date, p.clock_seconds) {
-                (true, _) => i18n::short_date_time(now.datetime(), p.clock_seconds),
-                (false, true) => i18n::clock_seconds(now.time()),
-                (false, false) => i18n::clock(now.time()),
-            };
-            if p.clock_weekday {
-                clock = format!("{} {clock}", i18n::weekday_short(now.date()));
-            }
-            // The second time zone after it, as on the panel.
-            if !p.hidden_on_panel(Section::Clocks)
-                && let Some(there) = p.clock_zone.as_ref().filter(|zone| p.clocks.contains(zone)).and_then(|zone| now.in_tz(zone).ok())
-            {
-                clock = format!("{clock} · {} {}", i18n::clock(there.time()), there.strftime("%Z"));
-            }
-            if p.clock_week {
-                clock = format!("{}  {clock}", i18n::week(now.date()));
-            }
-            if p.clock_middle {
-                middle = Some(text::body(clock).into());
-            } else {
-                items.push(text::body(clock).into());
-            }
-        }
-        groups.push(items);
         let gap = p.spacing.gap(cosmic::theme::spacing().space_xs);
-        // With groups spaced out: twice the gap between them, at least 6 more.
         let row = |children: Vec<Element<'static, Message>>, spacing: u16| -> Element<'static, Message> {
             widget::row::with_children(children).spacing(spacing).align_y(Alignment::Center).into()
         };
-        let between = if p.group_icons { gap + gap.max(6) } else { gap };
-        let group = |groups: Vec<Vec<Element<'static, Message>>>| row(groups.into_iter().filter(|g| !g.is_empty()).map(|g| row(g, gap)).collect(), between);
-        // The clock in the middle, as on the panel: the readouts after it.
-        let content = match middle {
-            Some(clock) => {
-                let readouts = groups.pop().unwrap_or_default();
-                crate::balance::balanced(group(groups), clock, group(vec![readouts]), between.into(), true).into()
+        // Around each thing, for the frame it's held and dropped by.
+        const HOLD: u16 = 3;
+        // As on the panel: each in the order set, with the group it's of.
+        let mut items: Vec<(u8, Element<'static, Message>)> = Vec::new();
+        let steady_tiles = p.steady_tiles();
+        for (i, item) in p.panel_order().into_iter().enumerate() {
+            let group = item.group(steady_tiles);
+            let mut cell: Vec<Element<'static, Message>> = Vec::new();
+            let mut put = |element: Element<'static, Message>| cell.push(element);
+            let show = p.panel_show(item);
+            if show == PanelShow::Never && item != PanelItem::Tiles {
+                continue;
             }
-            None => group(groups),
+            match item {
+                PanelItem::Meeting if !p.hidden_on_panel(Section::Calendar) => {
+                    put(with_text(named("x-office-calendar-symbolic"), format!("{} · 5 min", T.meeting_sample)));
+                }
+                PanelItem::Pomodoro if !p.hidden_on_panel(Section::Controls) => put(with_text(named("alarm-symbolic"), "24:13".into())),
+                PanelItem::Network => put(glyph(named("network-wireless-signal-excellent-symbolic"), false)),
+                PanelItem::Speed if !p.hidden_on_panel(Section::System) => put(text::body("↓1.2M ↑85K").into()),
+                PanelItem::Volume => put(glyph(named("audio-volume-high-symbolic"), false)),
+                // Each tile's as set: the ones always there, faint as while
+                // off; of those there only while on, one made up to be.
+                PanelItem::Tiles if !p.hidden_on_panel(Section::Controls) => {
+                    let mut on = false;
+                    for tile in p.panel_tiles() {
+                        match p.tile_show(tile) {
+                            PanelShow::Always => put(glyph(self.tile_icon(tile), !tile.is_shortcut())),
+                            PanelShow::Active if !on => {
+                                on = true;
+                                put(glyph(self.tile_icon(tile), false));
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                PanelItem::Battery => {
+                    if p.battery_time_panel && !p.hidden_on_panel(Section::Status) {
+                        put(with_text(crate::icons::battery(64.0, false, false), "2:10".into()));
+                    } else {
+                        put(glyph(crate::icons::battery(64.0, false, false), false));
+                    }
+                }
+                PanelItem::Usage if (show == PanelShow::Always || p.sections.contains(&Section::Usage) || p.is_pinned(Section::Usage)) && !p.hidden_on_panel(Section::Usage) => {
+                    put(with_text(crate::icons::meter(42.0, 18.0), "42%".into()));
+                }
+                PanelItem::Weather if !p.hidden_on_panel(Section::Weather) => put(with_text(named("weather-few-clouds-symbolic"), "12°".into())),
+                PanelItem::Clock => {
+                    let now = jiff::ZonedDateTime::now();
+                    let mut clock = match (p.clock_date, p.clock_seconds) {
+                        (true, _) => i18n::short_date_time(now.datetime(), p.clock_seconds),
+                        (false, true) => i18n::clock_seconds(now.time()),
+                        (false, false) => i18n::clock(now.time()),
+                    };
+                    if p.clock_weekday {
+                        clock = format!("{} {clock}", i18n::weekday_short(now.date()));
+                    }
+                    // The second time zone after it, as on the panel.
+                    if !p.hidden_on_panel(Section::Clocks)
+                        && let Some(there) = p.clock_zone.as_ref().filter(|zone| p.clocks.contains(zone)).and_then(|zone| now.in_tz(zone).ok())
+                    {
+                        clock = format!("{clock} · {} {}", i18n::clock(there.time()), there.strftime("%Z"));
+                    }
+                    if p.clock_week {
+                        clock = format!("{}  {clock}", i18n::week(now.date()));
+                    }
+                    put(text::body(clock).into());
+                }
+                // What shows only while it happens (a camera in use, a VPN up…)
+                // isn't made up: its faint sign, there to be put in its place.
+                PanelItem::Notifications if p.hidden_on_panel(Section::Notifications) => {}
+                PanelItem::Notifications | PanelItem::Camera | PanelItem::Microphone | PanelItem::Recording | PanelItem::Vpn | PanelItem::Bluetooth => {
+                    put(glyph(panel_item_label(item).0, true));
+                }
+                _ => {}
+            }
+            if cell.is_empty() {
+                continue;
+            }
+            // Held to drag to its place among the others (`Message::PanelDragEnd`).
+            let dragged = self.panel_drag == Some(i);
+            let target = self.panel_drag.is_some() && self.panel_over == Some(i) && !dragged;
+            let held = widget::container(row(cell, gap)).padding(HOLD).class(cosmic::theme::Container::custom(move |theme| {
+                let cosmic = theme.cosmic();
+                let accent = iced::Color::from(cosmic.accent_color());
+                iced::widget::container::Style {
+                    background: dragged.then(|| accent.scale_alpha(0.2).into()),
+                    border: iced::Border {
+                        color: if target { accent } else { iced::Color::TRANSPARENT },
+                        width: 2.0,
+                        radius: cosmic.corner_radii.radius_xs.into(),
+                    },
+                    ..Default::default()
+                }
+            }));
+            let area = widget::mouse_area(held)
+                .interaction(iced::mouse::Interaction::Grab)
+                .on_press(Message::PanelDragStart(i))
+                .on_enter(Message::PanelDragOver(i))
+                .on_exit(Message::PanelDragOut(i))
+                .on_release(Message::PanelDragEnd);
+            items.push((group, tip(area, panel_item_label(item).1, widget::tooltip::Position::Bottom)));
+        }
+        // (The frames' room taken off the gaps, to stand as on the panel.)
+        let gap = gap.saturating_sub(2 * HOLD);
+        // With groups spaced out: twice the gap between them, at least 6 more.
+        let content = if p.group_icons {
+            let mut runs = Vec::new();
+            let mut run = Vec::new();
+            let mut last = None;
+            for (group, element) in items {
+                if last.is_some_and(|l| l != group) {
+                    runs.push(row(std::mem::take(&mut run), gap));
+                }
+                last = Some(group);
+                run.push(element);
+            }
+            if !run.is_empty() {
+                runs.push(row(run, gap));
+            }
+            row(runs, gap + (gap + 2 * HOLD).max(6))
+        } else {
+            row(items.into_iter().map(|(_, element)| element).collect(), gap)
         };
         let bar = widget::container(content)
             .padding([6, 12])
@@ -1672,11 +1749,15 @@ impl Settings {
                     ..Default::default()
                 }
             }));
-        widget::container(bar)
+        // How its order is set, and back to the one Orbit sets by itself.
+        let mut hint = widget::Row::new().align_y(Alignment::Center).push(text::caption(T.panel_order_hint).width(Length::Fill));
+        if !p.panel_order.is_empty() {
+            hint = hint.push(button::text(T.native).on_press(set(|p| p.panel_order.clear())));
+        }
+        let bar = widget::container(bar).width(Length::Fill).align_x(Alignment::End).clip(true);
+        widget::container(widget::Column::new().spacing(8).push(bar).push(hint))
             .padding(16)
             .width(Length::Fill)
-            .align_x(Alignment::End)
-            .clip(true)
             .class(cosmic::theme::Container::custom(|theme| {
                 let cosmic = theme.cosmic();
                 iced::widget::container::Style {
@@ -1946,6 +2027,23 @@ impl Settings {
                 column.push(text::caption(T.card_tailscale_hint).into());
                 column.extend(self.tailscale_settings());
             }
+            Sub::Card(Section::Tasks) => {
+                use crate::config::TaskSort;
+                column.push(text::caption(T.card_tasks_hint).into());
+                let step = |by: i32| set(move |p| p.tasks_shown = (i32::from(p.tasks_shown) + by).clamp(3, 30) as u8);
+                const SORTS: [TaskSort; 4] = [TaskSort::Due, TaskSort::Newest, TaskSort::Oldest, TaskSort::Name];
+                let at = SORTS.iter().position(|sort| *sort == self.prefs.task_sort);
+                column.push(
+                    settings::section()
+                        .add(settings::item(T.tasks_shown, stepper(self.prefs.tasks_shown, step(-1), step(1))))
+                        .add(settings::item(
+                            T.sort_by,
+                            widget::dropdown(vec![T.sort_due, T.sort_newest, T.sort_oldest, T.sort_a_z], at, |i| set(move |p| p.task_sort = SORTS[i])),
+                        ))
+                        .add(settings::item(T.task_lists, switch(self.prefs.task_lists, |p, on| p.task_lists = on)))
+                        .into(),
+                );
+            }
             Sub::Card(Section::Clipboard) => {
                 column.push(text::caption(T.card_clipboard_hint).into());
                 let step = |by: i32| set(move |p| p.clipboard_limit = (p.clipboard_limit as i32 + by).clamp(5, 200) as u16);
@@ -2046,6 +2144,10 @@ impl Settings {
             Sub::Appearance => column.extend(self.appearance()),
             Sub::Scripts => column.push(self.script_cards()),
             Sub::AddTiles => column.push(self.add_tiles()),
+            Sub::PanelShown => {
+                column.push(self.panel_preview());
+                column.push(self.panel_shown());
+            }
             Sub::TileStyle => column.push(settings::section().add(self.tile_style_cards()).into()),
             Sub::YourTiles => {
                 column.push(text::caption(T.your_tiles_hint).into());
@@ -2854,7 +2956,7 @@ impl Settings {
                 Some(Sub::WeatherStyle) => section_name(Section::Weather),
                 Some(Sub::Appearance) => T.popup_appearance,
                 Some(Sub::Scripts) => T.script_cards,
-                None => page.title(),
+                Some(Sub::PanelShown) | None => page.title(),
             };
             let row = settings::item::builder(label).description(place).control(icon::from_name("go-next-symbolic").size(16));
             section = section.add(widget::list::button(row).on_press(Message::Found(at)));
@@ -3014,6 +3116,8 @@ impl Application for Settings {
             claude_setting_up: false,
             claude_setup_error: None,
             tile_drag: None,
+            panel_drag: None,
+            panel_over: None,
             tile_over: None,
             custom: crate::config::load_custom(),
             custom_form: None,
@@ -3177,6 +3281,36 @@ impl Application for Settings {
                         } else {
                             let tile = p.tiles.remove(from);
                             p.tiles.insert(to, tile);
+                        }
+                    });
+                }
+            }
+            Message::PanelDragStart(i) => {
+                self.panel_drag = Some(i);
+                self.panel_over = Some(i);
+            }
+            Message::PanelDragOver(i) => {
+                if self.panel_drag.is_some() {
+                    self.panel_over = Some(i);
+                }
+            }
+            // Only if still over this one (the next may have come first).
+            Message::PanelDragOut(i) => {
+                if self.panel_over == Some(i) {
+                    self.panel_over = None;
+                }
+            }
+            Message::PanelDragEnd => {
+                if let (Some(from), Some(to)) = (self.panel_drag.take(), self.panel_over.take())
+                    && from != to
+                {
+                    self.change(move |p| {
+                        // The whole order kept from now on, as it shows.
+                        let mut order = p.panel_order();
+                        if from < order.len() && to < order.len() {
+                            let item = order.remove(from);
+                            order.insert(to, item);
+                            p.panel_order = order;
                         }
                     });
                 }
@@ -3808,6 +3942,17 @@ impl Application for Settings {
         if self.orbiting.is_some_and(|at| at.elapsed() < flourish::ORBIT) {
             changes = Subscription::batch([changes, iced::time::every(std::time::Duration::from_millis(16)).map(|_| Message::Frame)]);
         }
+        // One of the panel's icons let go anywhere.
+        if self.panel_drag.is_some() {
+            let release = iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))
+                | iced::Event::Touch(iced::touch::Event::FingerLifted { .. } | iced::touch::Event::FingerLost { .. }) => {
+                    Some(Message::PanelDragEnd)
+                }
+                _ => None,
+            });
+            return Subscription::batch([changes, release]);
+        }
         // A tile let go anywhere.
         if self.tile_drag.is_some() {
             let release = iced::event::listen_with(|event, _, _| match event {
@@ -3953,22 +4098,23 @@ static INDEX: std::sync::LazyLock<Vec<Setting>> = std::sync::LazyLock::new(|| {
         (T.scenes, Some(T.scenes_hint), Page::Popup, Some(Sub::Scenes)),
         // ---- Panel
         (T.clock, None, Page::Panel, None),
-        (T.weather, Some(T.weather_panel_hint), Page::Panel, None),
-        (T.pomodoro, Some(T.pomodoro_panel_hint), Page::Panel, None),
-        (T.headphones_battery, Some(T.headphones_battery_hint), Page::Panel, None),
-        (T.section_usage, Some(T.usage_panel_hint), Page::Panel, None),
-        (T.next_meeting, Some(T.next_meeting_hint), Page::Panel, None),
-        (T.meeting_ahead, None, Page::Panel, None),
-        (T.desktop_hide_panel_info, Some(T.desktop_hide_panel_info_hint), Page::Panel, None),
+        (T.show_on_panel, None, Page::Panel, Some(Sub::PanelShown)),
+        (T.weather, Some(T.weather_panel_hint), Page::Panel, Some(Sub::PanelShown)),
+        (T.pomodoro, Some(T.pomodoro_panel_hint), Page::Panel, Some(Sub::PanelShown)),
+        (T.headphones_battery, Some(T.headphones_battery_hint), Page::Panel, Some(Sub::PanelShown)),
+        (T.section_usage, Some(T.usage_panel_hint), Page::Panel, Some(Sub::PanelShown)),
+        (T.next_meeting, Some(T.next_meeting_hint), Page::Panel, Some(Sub::PanelShown)),
+        (T.meeting_ahead, None, Page::Panel, Some(Sub::PanelShown)),
+        (T.desktop_hide_panel_info, Some(T.desktop_hide_panel_info_hint), Page::Panel, Some(Sub::PanelShown)),
         (T.clock_date, None, Page::Panel, None),
         (T.clock_weekday, None, Page::Panel, None),
-        (T.clock_middle, None, Page::Panel, None),
+        (T.panel_order, Some(T.panel_order_hint), Page::Panel, None),
         (T.clock_seconds, None, Page::Panel, None),
         (T.clock_zone, Some(T.clock_zone_hint), Page::Panel, None),
-        (T.net_panel, None, Page::Panel, None),
-        (T.battery_time_panel, None, Page::Panel, None),
+        (T.net_panel, None, Page::Panel, Some(Sub::PanelShown)),
+        (T.battery_time_panel, None, Page::Panel, Some(Sub::PanelShown)),
         (T.calendar_week, None, Page::Panel, None),
-        (T.panel_icons, Some(T.panel_icons_hint), Page::Panel, None),
+        (T.panel_icons, Some(T.panel_icons_hint), Page::Panel, Some(Sub::PanelShown)),
         (T.panel_spacing, None, Page::Panel, None),
         (T.group_icons, Some(T.group_icons_hint), Page::Panel, None),
         (T.low_battery, Some(T.low_battery_hint), Page::Panel, None),
@@ -4019,6 +4165,10 @@ static INDEX: std::sync::LazyLock<Vec<Setting>> = std::sync::LazyLock::new(|| {
         (T.agenda_days, None, Page::Popup, calendar),
         (T.calendars, None, Page::Popup, calendar),
         (T.animations, Some(T.scenery_hint), Page::Popup, calendar),
+        // ---- Tasks card
+        (T.tasks_shown, None, Page::Popup, card(Section::Tasks)),
+        (T.sort_by, None, Page::Popup, card(Section::Tasks)),
+        (T.task_lists, None, Page::Popup, card(Section::Tasks)),
         // ---- Clocks card
         (T.add_clock, None, Page::Popup, card(Section::Clocks)),
         // ---- Controls card (its tiles: see Tiles)
@@ -4506,6 +4656,40 @@ fn go_next<'a>(title: &'a str, description: Option<String>, icon_name: &'static 
     widget::list::button(item.control(icon::from_name("go-next-symbolic").size(16))).on_press(Message::Sub(Some(sub)))
 }
 
+/// One of the panel's things: its sign and its name.
+fn panel_item_label(item: PanelItem) -> (icon::Handle, &'static str) {
+    let named = |name: &'static str| icon::from_name(name).symbolic(true).handle();
+    match item {
+        PanelItem::Notifications => (named("notification-new-symbolic"), T.notifications),
+        PanelItem::Meeting => (named("x-office-calendar-symbolic"), T.next_meeting),
+        PanelItem::Camera => (named("camera-web-symbolic"), T.camera),
+        PanelItem::Microphone => (named("audio-input-microphone-symbolic"), T.mic),
+        PanelItem::Recording => (named("media-record-symbolic"), T.screen_recording),
+        PanelItem::Pomodoro => (named("alarm-symbolic"), T.pomodoro),
+        PanelItem::Vpn => (named("network-vpn-symbolic"), T.vpn),
+        PanelItem::Bluetooth => (named("bluetooth-active-symbolic"), T.bluetooth),
+        PanelItem::Network => (named("network-wireless-signal-excellent-symbolic"), T.networks),
+        PanelItem::Speed => (named("network-transmit-receive-symbolic"), T.net_panel),
+        PanelItem::Volume => (named("audio-volume-high-symbolic"), T.volume),
+        PanelItem::Tiles => (named("view-grid-symbolic"), T.panel_icons),
+        PanelItem::Battery => (crate::icons::battery(64.0, false, false), T.power_saver),
+        PanelItem::Usage => (crate::icons::meter(42.0, 18.0), T.section_usage),
+        PanelItem::Weather => (named("weather-few-clouds-symbolic"), T.weather),
+        PanelItem::Clock => (named("preferences-system-time-symbolic"), T.clock),
+    }
+}
+
+/// When something shows on the panel: never, while there's something to
+/// it, or always.
+fn show_pick(now: PanelShow, apply: impl Fn(&mut Prefs, PanelShow) + Clone + Send + Sync + 'static) -> Element<'static, Message> {
+    const STATES: [PanelShow; 3] = [PanelShow::Never, PanelShow::Active, PanelShow::Always];
+    widget::dropdown(vec![T.off, T.icons_active, T.always_shown], STATES.iter().position(|s| *s == now), move |i| {
+        let apply = apply.clone();
+        set(move |p| apply(p, STATES[i]))
+    })
+    .into()
+}
+
 fn switch(on: bool, apply: fn(&mut Prefs, bool)) -> Element<'static, Message> {
     widget::toggler(on).on_toggle(move |on| set(move |p| apply(p, on))).into()
 }
@@ -4941,6 +5125,7 @@ fn has_settings(section: Section) -> bool {
             | Section::Notifications
             | Section::Tailscale
             | Section::Clipboard
+            | Section::Tasks
             | Section::Git
             | Section::Uptime
             | Section::Backups
@@ -5222,7 +5407,7 @@ mod tests {
         assert!(has(T.weather_charts, Page::Popup, Some(Sub::WeatherStyle)));
         assert!(has(T.desktop, Page::Desktop, None));
         assert!(has(T.desktop_editor, Page::Desktop, None));
-        assert!(has(T.desktop_hide_panel_info, Page::Panel, None));
+        assert!(has(T.desktop_hide_panel_info, Page::Panel, Some(Sub::PanelShown)));
     }
 
     #[test]

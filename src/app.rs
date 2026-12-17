@@ -16,11 +16,11 @@ use jiff::{ZonedDateTime, civil};
 use zbus::OwnedObjectPath;
 
 use crate::{
-    agent, balance,
+    agent,
     audio::{self, Audio},
     calendar::{self, Event},
     capture,
-    config::{AMPLIFY_SINK, AMPLIFY_SOURCE, BarLabel, DARK, DND, Detail, Entrance, HourStyle, Layout, Measure, PanelIcons, Prefs, Section, WidgetLayer},
+    config::{AMPLIFY_SINK, AMPLIFY_SOURCE, BarLabel, DARK, DND, Detail, Entrance, HourStyle, Layout, Measure, PanelItem, PanelShow, Prefs, Section, WidgetLayer},
     icons,
     desktop,
     style,
@@ -294,9 +294,15 @@ impl Tile {
         }
     }
 
-    /// Already on the panel as status icons, so not again as tiles.
-    fn has_status_icon(self) -> bool {
-        matches!(self, Tile::Wifi | Tile::Bluetooth | Tile::Vpn | Tile::Mic)
+    /// Already on the panel as status icons, so not again as tiles (a
+    /// recording has its own dot, the pomodoro its time left).
+    pub(crate) fn has_status_icon(self) -> bool {
+        matches!(self, Tile::Wifi | Tile::Bluetooth | Tile::Vpn | Tile::Mic | Tile::Record | Tile::Pomodoro)
+    }
+
+    /// Does something at a click, and is never on.
+    pub(crate) fn is_shortcut(self) -> bool {
+        matches!(self, Tile::Screenshot | Tile::Workspaces | Tile::ColorPicker | Tile::Ocr)
     }
 }
 
@@ -357,6 +363,14 @@ pub enum Page {
     Password,
 }
 
+/// What a right click on one of the panel's icons opens, alone, by it: its
+/// card, or the page behind its tile's arrow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Solo {
+    Card(Section),
+    Page(Page),
+}
+
 /// A change on the tiling page.
 #[derive(Debug, Clone, Copy)]
 pub enum Windowing {
@@ -387,6 +401,9 @@ pub struct App {
     /// When opening last read what the cards show.
     read_on_open: Option<Instant>,
     page: Page,
+    /// The popup shows only this (see [`Solo`]), opened by the icon at `solo_at`.
+    solo: Option<Solo>,
+    solo_at: iced::Rectangle,
     /// Typed on the main page: what's shown is what matches.
     query: String,
     /// Bumped when the theme changes, so the popup's blur is asked for again.
@@ -664,6 +681,10 @@ pub struct App {
     completing: Vec<String>,
     /// A to-do, and an event for the picked day, being typed.
     task_input: String,
+    /// The row of the to-dos' card being dragged, and what it's over, to
+    /// light that up (Some(None): the card's head, for the top).
+    task_drag: Option<crate::config::TaskNode>,
+    task_over: Option<Option<crate::config::TaskNode>>,
     event_input: String,
     /// Why the last to-do, event or eject didn't go through.
     task_error: Option<String>,
@@ -1114,11 +1135,26 @@ pub enum Message {
     Disks(Vec<system::Disk>),
     BatteryHealth(Option<sys::BatteryHealth>),
     Tasks(Option<Vec<tasks::Task>>),
+    /// A right click on one of the panel's icons, laid out there.
+    Solo(Solo, iced::Rectangle),
+    /// The to-dos in another order.
+    TaskSort(crate::config::TaskSort),
     /// By its UID: the list may have been read again meanwhile.
     CompleteTask(String),
     TaskDone(String, Option<Vec<tasks::Task>>),
     TaskInput(String),
     AddTask,
+    /// A group named as what's typed.
+    AddTaskGroup,
+    RemoveTaskGroup(u32),
+    /// A row of the to-dos' card pressed, to drag; then the row (None: the
+    /// card's head, for the top) the pointer comes over and leaves, and
+    /// the one it's let go on; or let go anywhere else.
+    TaskDrag(crate::config::TaskNode),
+    TaskDragOver(Option<crate::config::TaskNode>),
+    TaskDragOut(Option<crate::config::TaskNode>),
+    TaskDrop(Option<crate::config::TaskNode>),
+    TaskDragEnd,
     EventInput(String),
     AddEvent,
     /// What was typed, and whether it was added.
@@ -1206,6 +1242,7 @@ pub enum Message {
     GridToggleDrawer,
     DesktopBounds(u32, u32),
     WindowResized(window::Id, iced::Size),
+    WindowOpened(window::Id, iced::Size),
     /// Fallback timer to open a deferred GPU fullscreen surface if its named output isn't connected.
     PendingFullscreen,
     None,
@@ -1779,6 +1816,7 @@ impl App {
     fn open(&mut self) -> app::Task<Message> {
         // Not kept as left: every card starts folded (here, not at the
         // closing: the setting may have changed since, or Orbit started anew).
+        self.solo = None;
         let p = &self.prefs;
         if preview().is_none() && !p.remember_open && (p.calendar_open || p.weather_open || p.mixer_open || p.notifications_open || p.recent_files_open) {
             self.pref(|p| {
@@ -1793,10 +1831,16 @@ impl App {
     }
 
     fn fullscreen_layer_output(&self) -> (desktop_widgets::IcedOutput, Option<(u32, u32)>) {
-        if let Some(name) = widgets::fullscreen_output_name()
+        let panels = cosmic::applet::cosmic_panel_config::CosmicPanelContainerConfig::load().unwrap_or_else(|(_, partial)| partial);
+        if let Some(name) = widgets::fullscreen_output_from(&panels)
             && let Some(entry) = self.desktop_outputs.iter().find(|o| o.name == name)
         {
-            return (desktop_widgets::IcedOutput::Output(entry.wl_output.clone()), Some(entry.size));
+            // Less what the panels and docks there keep to themselves: the
+            // surface's size until the compositor says it (`WindowOpened`).
+            let insets = widgets::panel_insets_from(&panels, &name);
+            let less = |all: u32, a: i32, b: i32| all.saturating_sub((a + b).max(0) as u32);
+            let size = (less(entry.size.0, insets.left, insets.right), less(entry.size.1, insets.top, insets.bottom));
+            return (desktop_widgets::IcedOutput::Output(entry.wl_output.clone()), Some(size));
         }
         (desktop_widgets::IcedOutput::Active, None)
     }
@@ -1812,8 +1856,11 @@ impl App {
         let notify_widgets = (!self.mode_widgets && !self.prefs.desktop_stacks.is_empty())
             .then(|| fire(widgets::send_popup_open(true)));
         // What the last showed is read: under "More" again, bell or not.
-        self.seen = self.shown;
-        self.bell = false;
+        // (An icon's own popup shows none of them, but for the bell's.)
+        if matches!(self.solo, None | Some(Solo::Card(Section::Notifications))) {
+            self.seen = self.shown;
+            self.bell = false;
+        }
         // It comes in every time, opened again right after closing too: a
         // frame is some 4 ms of drawing, well inside a 60 Hz screen's 16.
         self.opened = Instant::now();
@@ -1822,7 +1869,7 @@ impl App {
         self.frost_epoch += 1;
         self.header_menu = None;
         if self.page != Page::Password {
-            self.page = Page::Main;
+            self.page = self.home();
         }
         // Nothing armed, no error from before, nothing typed.
         self.confirming = None;
@@ -1873,7 +1920,10 @@ impl App {
             self.week_shown = None;
             tasks.push(self.load_events());
         }
-        if self.read_on_open.is_none_or(|at| at.elapsed() > REREAD) {
+        if self.solo.is_some() {
+            // An icon's own popup: its card's alone, the whole popup's still to read.
+            tasks.extend(self.read_shown());
+        } else if self.read_on_open.is_none_or(|at| at.elapsed() > REREAD) {
             self.read_on_open = Some(Instant::now());
             tasks.extend(self.read_shown());
             // Waiting updates counted again: they may have been installed
@@ -1919,12 +1969,16 @@ impl App {
                     // the compositor hands that the keyboard, and the panel passes
                     // it on to no one (its keyboard_enter finds no surface for a
                     // popup): typing to search went nowhere until a click inside.
-                    settings.grab = false;
+                    // An icon's own popup has no search, and without the grab
+                    // the panel leaves it up when a click lands elsewhere.
+                    settings.grab = app.solo.is_some();
                     // COSMIC's anchor is one icon wide, at the button's start.
                     // Orbit's button holds many, so the popup would sit under the
                     // first. Under the whole button it's centred on all of them,
                     // and slides to the screen's edge when that runs past it.
-                    if let Some(at) = frost::anchored(PANEL_BUTTON).filter(|r| r.width >= 1.0 && r.height >= 1.0) {
+                    // An icon's own popup: by that icon.
+                    let by = if app.solo.is_some() { Some(app.solo_at) } else { frost::anchored(PANEL_BUTTON) };
+                    if let Some(at) = by.filter(|r| r.width >= 1.0 && r.height >= 1.0) {
                         settings.positioner.anchor_rect = iced::Rectangle {
                             x: at.x.round() as i32,
                             y: at.y.round() as i32,
@@ -1939,7 +1993,8 @@ impl App {
                     let docked = (app.panel_room() + app.far_panels) as u32;
                     let p = &mut settings.positioner;
                     let width = app.main_width();
-                    match app.prefs.layout {
+                    let layout = app.layout();
+                    match layout {
                         Layout::Dropdown => {
                             p.size_limits = Limits::NONE
                                 .min_width(width.min(WIDTH))
@@ -1950,7 +2005,7 @@ impl App {
                         Layout::Side | Layout::SideLeft => {
                             let size = (width as u32 + 40, h.saturating_sub(docked));
                             // Far to its side: the compositor slides it back to the edge.
-                            p.offset.0 = if app.prefs.layout == Layout::Side { w as i32 } else { -(w as i32) };
+                            p.offset.0 = if layout == Layout::Side { w as i32 } else { -(w as i32) };
                             p.size = Some(size);
                             p.size_limits = Limits::NONE.width(size.0 as f32).height(size.1 as f32);
                         }
@@ -2049,19 +2104,26 @@ impl App {
 
     fn read_shown(&mut self) -> Vec<app::Task<Message>> {
         let (sections, tiles) = (self.prefs.sections.clone(), self.prefs.tiles.clone());
+        let on_panel = self.prefs.panel_tiles();
         let desktop_stacks = self.prefs.desktop_stacks.clone();
         let popup_also = self.prefs.desktop_popup_also.clone();
         let mode_widgets = self.mode_widgets;
         let popup_open = self.popup.is_some();
+        let solo = self.solo;
         let shows = |s: Section| {
             let pinned = desktop_stacks.iter().any(|st| st.cards.contains(&s));
-            if mode_widgets {
+            if let Some(solo) = solo {
+                solo == Solo::Card(s)
+            } else if mode_widgets {
                 pinned || (popup_open && sections.contains(&s))
             } else {
                 sections.contains(&s) && (!pinned || popup_also.contains(&s))
             }
         };
-        let tiled = |t: Tile| shows(Section::Controls) && tiles.contains(&t);
+        // (Or its icon on the panel: there the card needn't have it.)
+        let tiled = |t: Tile| (shows(Section::Controls) && tiles.contains(&t)) || (!mode_widgets && on_panel.contains(&t));
+        // A page opened alone by its icon: what it shows, read as its tile would have it.
+        let paged = |p: Page| solo == Some(Solo::Page(p));
         let mut tasks = Vec::new();
         // Today's events: the calendar's, and the island's meeting about to start.
         if shows(Section::Calendar) || shows(Section::Island) {
@@ -2071,16 +2133,16 @@ impl App {
             tasks.push(self.refresh(Source::Media));
         }
         // DNS, the charge limit, the keyboard's light and Game Mode: tiles and a slider.
-        if shows(Section::Controls) {
+        if shows(Section::Controls) || matches!(solo, Some(Solo::Page(_))) || (!mode_widgets && !on_panel.is_empty()) {
             tasks.push(run(extras()));
         }
-        if tiled(Tile::Displays) {
+        if tiled(Tile::Displays) || paged(Page::Displays) {
             tasks.push(run(async { Message::Displays(displays::list().await) }));
         }
         if shows(Section::System) {
             tasks.push(run(async { Message::Disks(system::disks().await) }));
         }
-        if tiled(Tile::Drives) {
+        if tiled(Tile::Drives) || paged(Page::Drives) {
             tasks.push(run(async { Message::Drives(sys::drives().await.unwrap_or_default()) }));
         }
         if tiled(Tile::Record) {
@@ -2112,7 +2174,9 @@ impl App {
             tasks.push(run(async { Message::Docker(docker::stacks().await) }));
         }
         // Those that ask the network or walk folders: not at every opening.
-        if self.slow_at.is_none_or(|at| at.elapsed() >= Duration::from_secs(60)) {
+        // (Nor for an icon's own popup, which shows none of them: reading
+        // nothing there would still count as read for the next minute.)
+        if solo.is_none() && self.slow_at.is_none_or(|at| at.elapsed() >= Duration::from_secs(60)) {
             tasks.extend(self.read_slow(shows));
         }
         if shows(Section::Clipboard) {
@@ -2198,12 +2262,16 @@ impl App {
             return Task::batch([stop, self.close()]);
         }
         self.save_note();
+        (self.task_drag, self.task_over) = (None, None);
         self.keyed = false;
         self.wifi_qr = None;
         self.hotspot_password = None;
         self.hotspot_qr = None;
-        // What came is read, the popup having shown it.
-        self.shown = self.keys;
+        // What came is read, the popup having shown it (an icon's own
+        // showed none of it, but for the bell's).
+        if matches!(self.solo, None | Some(Solo::Card(Section::Notifications))) {
+            self.shown = self.keys;
+        }
         // The menu's popup first: one under another can't go first.
         let menu = self.close_menu();
         // What it shows is left as it is: it's drawn a frame or two more on
@@ -2262,7 +2330,7 @@ impl App {
         cosmic::surface::surface_task(surface::action::app_popup(
             // Its blur is asked for by Orbit, rounded like the menu.
             |_: &Self| surface::action::LiveSettings { blur: Some(false), ..Default::default() },
-            move |_: &mut Self| SctkPopupSettings {
+            move |app: &mut Self| SctkPopupSettings {
                 parent,
                 id,
                 positioner: SctkPositioner {
@@ -2284,7 +2352,7 @@ impl App {
                 parent_size: None,
                 // As the popup under it: a grab over one that has none is
                 // a protocol error.
-                grab: false,
+                grab: app.solo.is_some(),
                 close_with_children: false,
                 input_zone: None,
             },
@@ -2614,6 +2682,9 @@ impl App {
 
     /// Configured item-slots per row (1..=5) for the column holding `section`.
     pub(super) fn section_slots(&self, section: Section) -> usize {
+        if self.solo.is_some() {
+            return slots_for(self.section_width(section));
+        }
         let col = self.prefs.column(section).min(self.columns().saturating_sub(1));
         self.prefs.column_slots(col) as usize
     }
@@ -3438,6 +3509,8 @@ impl App {
         p.sections.contains(&Section::Usage)
             || (p.is_pinned(Section::Usage)
                 && (self.mode_widgets || (p.usage_panel && !p.hidden_on_panel(Section::Usage))))
+            // Set to stand on the panel always: its card in use or not.
+            || (!self.mode_widgets && p.panel_show(PanelItem::Usage) == PanelShow::Always)
     }
 
     /// Changes a setting and keeps it (saved on a background thread so card
@@ -3445,6 +3518,15 @@ impl App {
     fn pref(&mut self, change: impl FnOnce(&mut Prefs)) {
         change(&mut self.prefs);
         self.prefs.save_later();
+    }
+
+    /// A to-do ticked off or a group deleted: out of the to-dos' tree.
+    /// ponytail: one ticked off elsewhere (a phone) keeps its place in the
+    /// file, unseen; swept on a read, once a read can tell gone from unread.
+    fn untree(&mut self, node: &crate::config::TaskNode) {
+        if self.prefs.task_under.iter().any(|(child, over)| child == node || over == node) {
+            self.pref(|p| tasks::take_out(&mut p.task_under, node));
+        }
     }
 
     /// Whether a tile has something to work with here.
@@ -3502,7 +3584,7 @@ impl App {
         let shown = self.popup.is_some();
         let animate = self.prefs.animate;
         let recent = |at: Instant| at.elapsed() < INTRO;
-        let fast = (shown && self.prefs.layout.side().is_some() && self.opened.elapsed() < SLIDE)
+        let fast = (shown && self.layout().side().is_some() && self.opened.elapsed() < SLIDE)
             // The bell on the panel ringing at a new notification, the
             // battery's zap as it's plugged in; a page sliding in.
             || (animate
@@ -3524,7 +3606,7 @@ impl App {
                     || self.month_turned.is_some_and(|(_, at)| recent(at))
                     || self.full.is_some_and(|at| at.elapsed() < flourish::BUMP)
                     || self.confetti.is_some_and(|at| at.elapsed().as_secs_f32() < sky::CONFETTI)
-                    || (self.usage_reading && self.prefs.sections.contains(&Section::Usage))))
+                    || (self.usage_reading && self.in_popup(Section::Usage))))
             || (shown && self.frost_coarse);
         let slow = shown
             && animate
@@ -3541,7 +3623,7 @@ impl App {
             && animate
             && !self.prefs.calm
             && self.page == Page::Main
-            && self.prefs.sections.contains(&Section::Island)
+            && self.in_popup(Section::Island)
             && self.media.as_ref().is_some_and(|m| m.playing);
         // The weather's sky and icons, as long as the popup's open: the
         // user's choice, knowing it costs about a quarter of a core (280 ms
@@ -3550,7 +3632,7 @@ impl App {
             && animate
             && !self.prefs.calm
             && self.page == Page::Main
-            && self.prefs.sections.contains(&Section::Weather)
+            && self.in_popup(Section::Weather)
             && self.weather.is_some();
         if fast {
             Some(FAST)
@@ -3763,8 +3845,64 @@ impl App {
         Task::batch(notes.into_iter().chain([scenes]))
     }
 
+    /// How the popup is laid out: as set, but an icon's own popup drops
+    /// down by its icon, and the desktop's process shows the full screen one.
+    fn layout(&self) -> Layout {
+        match self.solo {
+            _ if self.mode_widgets => Layout::Fullscreen,
+            Some(_) => Layout::Dropdown,
+            None => self.prefs.layout,
+        }
+    }
+
+    /// The page the popup starts on, and comes back to from the password
+    /// prompt: the main one, or the one an icon's own popup is of.
+    fn home(&self) -> Page {
+        match self.solo {
+            Some(Solo::Page(page)) => page,
+            _ => Page::Main,
+        }
+    }
+
+    /// Whether the popup, open, has this card in it: one of those set, or
+    /// the one an icon's own popup is of.
+    /// Whether a card shows unfolded: as it was left, or alone in its
+    /// icon's own popup, where there's nothing else to look at. (Not set
+    /// in the settings for that: the whole popup and the desktop keep
+    /// the card as it was.)
+    fn unfolded(&self, section: Section, open: bool) -> bool {
+        open || self.solo == Some(Solo::Card(section))
+    }
+
+    fn in_popup(&self, section: Section) -> bool {
+        match self.solo {
+            Some(solo) => solo == Solo::Card(section),
+            None => self.prefs.sections.contains(&section),
+        }
+    }
+
+    /// An icon's own popup: how wide, in slots. Its card as wide as its
+    /// column makes it in the whole popup; a page as wide as pages are.
+    fn solo_slots(&self) -> Option<u8> {
+        match self.solo? {
+            Solo::Card(section) => Some(self.prefs.column_slots(self.prefs.column(section))),
+            Solo::Page(_) => Some(2),
+        }
+    }
+
+    /// An icon's own popup: the card, shaped as in the whole one.
+    fn solo_page(&self, section: Section) -> Element<'_, Message> {
+        let (islands, dense) = (self.prefs.islands, self.prefs.dense);
+        let width = self.column_widths().first().copied().unwrap_or(WIDTH);
+        let card = self.section(section).map(|part| shape(part, width, islands, dense));
+        container(stack(card.into_iter().collect(), islands, dense))
+            .width(Length::Fixed(width))
+            .padding(iced::Padding { right: if islands { GUTTER } else { 0.0 }, ..iced::Padding::ZERO })
+            .into()
+    }
+
     fn popup_screen(&self) -> (u32, u32) {
-        if self.mode_widgets || self.prefs.layout == Layout::Fullscreen {
+        if self.mode_widgets || self.layout() == Layout::Fullscreen {
             self.fullscreen_size.unwrap_or(self.screen)
         } else {
             self.screen
@@ -3774,6 +3912,9 @@ impl App {
     /// The columns set, as many as the screen has room for (and a side
     /// panel's margin).
     fn columns(&self) -> usize {
+        if self.solo.is_some() {
+            return 1;
+        }
         // Each at its own width: one that doesn't fit gives its cards to the
         // last that does, rather than all of them squeezed.
         columns_that_fit((0..self.prefs.columns()).map(|c| self.prefs.column_slots(c)), self.popup_screen().0 as f32 - 40.0, GAP)
@@ -3782,7 +3923,10 @@ impl App {
     /// Effective pixel width of each visible column, honoring per-column 1..=5 slot counts.
     fn column_widths(&self) -> Vec<f32> {
         let n = self.columns();
-        let slots: Vec<u8> = (0..n).map(|c| self.prefs.column_slots(c)).collect();
+        let slots: Vec<u8> = match self.solo_slots() {
+            Some(slots) => vec![slots],
+            None => (0..n).map(|c| self.prefs.column_slots(c)).collect(),
+        };
         let extra = if self.prefs.islands { GUTTER } else { 0.0 };
         let max_total = (self.popup_screen().0 as f32 - 40.0 - extra).max(column_width(1));
         fit_column_widths(&slots, max_total, GAP)
@@ -4248,6 +4392,8 @@ impl cosmic::Application for App {
             opened: Instant::now(),
             read_on_open: None,
             page: Page::Main,
+            solo: None,
+            solo_at: iced::Rectangle::default(),
             query: String::new(),
             frost_epoch: 0,
             frost_coarse: false,
@@ -4414,6 +4560,8 @@ impl cosmic::Application for App {
             tasks: None,
             completing: Vec::new(),
             task_input: String::new(),
+            task_drag: None,
+            task_over: None,
             event_input: String::new(),
             task_error: None,
             event_error: None,
@@ -4715,7 +4863,37 @@ impl cosmic::Application for App {
                 let close = if self.popup.is_some() { self.close() } else { Task::none() };
                 return Task::batch([close, fire(widgets::toggle_fullscreen(false))]);
             }
+            // An icon's own popup gives way to the whole one.
+            // (One after the other: the desktop's process is told of each.)
+            Message::Toggle if self.popup.is_some() && self.solo.is_some() => {
+                let close = self.close();
+                return close.chain(self.open());
+            }
             Message::Toggle => return if self.popup.is_some() { self.close() } else { self.open() },
+            // (A password being asked for keeps its page.)
+            Message::Solo(..) if self.mode_widgets || self.page == Page::Password => {}
+            Message::Solo(solo, at) => {
+                // The same icon again puts it away, as the button does the whole popup.
+                let again = self.popup.is_some() && self.solo == Some(solo);
+                let close = if self.popup.is_some() { self.close() } else { Task::none() };
+                if again {
+                    return close;
+                }
+                self.solo = Some(solo);
+                self.solo_at = at;
+                let show = self.show();
+                let page = match solo {
+                    Solo::Page(page) => self.update(Message::Page(page)),
+                    Solo::Card(_) => Task::none(),
+                };
+                // The full screen popup, if it's up, would cover this one.
+                let uncover = if self.prefs.layout == Layout::Fullscreen && preview().is_none() {
+                    fire(widgets::close_fullscreen())
+                } else {
+                    Task::none()
+                };
+                return Task::batch([uncover, close.chain(Task::batch([show, page]))]);
+            }
             Message::Close => return self.close(),
             Message::Escape if self.grid_overlay.is_some() => {
                 if self.grid_drawer_open {
@@ -4736,7 +4914,8 @@ impl cosmic::Application for App {
                 return Task::batch([close, fire(widgets::toggle_fullscreen(true))]);
             }
             Message::Shortcut => {
-                self.keyed = self.popup.is_none();
+                // (An icon's own popup gives way to the whole one: opened too.)
+                self.keyed = self.popup.is_none() || self.solo.is_some();
                 return self.update(Message::Toggle);
             }
             Message::Tab(back) if self.popup.is_some() && !self.query.is_empty() && self.page == Page::Main => {
@@ -4759,7 +4938,7 @@ impl cosmic::Application for App {
             }
             Message::PopupFocused(_) => {}
             // Not at first a space: that's not a search yet.
-            Message::SearchType(text) if self.popup.is_some() && self.page == Page::Main && !(self.query.is_empty() && text.trim().is_empty()) => {
+            Message::SearchType(text) if self.popup.is_some() && self.solo.is_none() && self.page == Page::Main && !(self.query.is_empty() && text.trim().is_empty()) => {
                 let was_empty = self.query.is_empty();
                 self.query.push_str(&text);
                 self.search_selected = 0;
@@ -4853,6 +5032,11 @@ impl cosmic::Application for App {
                     return close;
                 }
             }
+            // The way back from a page opened alone by its icon: there's no main page behind it.
+            // (From a page further in, back to the icon's own first.)
+            Message::Page(Page::Main) if self.popup.is_some() && matches!(self.solo, Some(Solo::Page(_))) => {
+                return if self.page == self.home() { self.close() } else { self.update(Message::Page(self.home())) };
+            }
             Message::Page(page) => {
                 // Looking for Bluetooth devices only while their page shows:
                 // started or stopped, then the page gone to as ever.
@@ -4922,6 +5106,11 @@ impl cosmic::Application for App {
                 let usage_was = self.usage_wanted();
                 let meeting_was = self.meeting_wanted();
                 let old = std::mem::replace(&mut self.prefs, fresh);
+                if old.task_sort != self.prefs.task_sort
+                    && let Some(list) = self.tasks.as_mut()
+                {
+                    tasks::sort(list, self.prefs.task_sort);
+                }
                 // What the slow cards ask about changed, or which of them show: asked again.
                 let asked = |p: &Prefs| (p.sections.clone(), p.git_roots.clone(), p.uptime_endpoints.clone(), p.backup_custom_cmd.clone(), p.ha_url.clone(), p.ha_token.clone(), p.ha_entities.clone());
                 if asked(&old) != asked(&self.prefs) {
@@ -5902,7 +6091,7 @@ impl cosmic::Application for App {
                         .prefs
                         .custom
                         .iter()
-                        .filter(|c| !c.status.trim().is_empty() && self.prefs.tiles.contains(&Tile::Custom(c.id)))
+                        .filter(|c| !c.status.trim().is_empty() && (self.prefs.tiles.contains(&Tile::Custom(c.id)) || self.prefs.tile_show(Tile::Custom(c.id)) != PanelShow::Never))
                         .map(|c| (c.id, c.status.clone()))
                         .collect();
                     self.custom_asked = Some(Instant::now());
@@ -5932,7 +6121,7 @@ impl cosmic::Application for App {
                         .iter()
                         .filter(|c| {
                             let s = Section::Script(c.id);
-                            (self.popup.is_some() && self.page == Page::Main && self.prefs.sections.contains(&s))
+                            (self.popup.is_some() && self.page == Page::Main && self.in_popup(s))
                                 || (self.mode_widgets && self.prefs.is_pinned(s))
                         })
                         .filter(|c| self.scripts.get(&c.id).and_then(|s| s.at).is_none_or(|at| at.elapsed() >= c.every()))
@@ -5944,7 +6133,7 @@ impl cosmic::Application for App {
                 }
                 // The machine's load every two seconds, while it shows.
                 // Its demo's before the popup opens: there from the first frame.
-                let system_visible = (self.popup.is_some() && self.prefs.sections.contains(&Section::System))
+                let system_visible = (self.popup.is_some() && self.in_popup(Section::System))
                     || (self.mode_widgets && self.prefs.is_pinned(Section::System))
                     || demo::card() == Some(Section::System);
                 if system_visible
@@ -6187,6 +6376,9 @@ impl cosmic::Application for App {
                 return self.load_agenda();
             }
             Message::Countdown(to) => self.pref(|p| p.countdown = to),
+            // An icon's own popup holds its card open (see `unfolded`).
+            Message::ToggleCalendar | Message::ToggleWeather | Message::ToggleNotifications | Message::ToggleMixer
+                if self.popup.is_some() && matches!(self.solo, Some(Solo::Card(_))) => {}
             Message::ToggleCalendar => {
                 self.toggled = Some(("calendar", Instant::now()));
                 self.pref(|p| p.calendar_open = !p.calendar_open);
@@ -6500,9 +6692,73 @@ impl cosmic::Application for App {
                 let today = self.now.date();
                 self.tasks.get_or_insert_with(|| tasks::preview(today));
             }
+            Message::TaskSort(sort) => {
+                self.pref(|p| p.task_sort = sort);
+                if let Some(list) = self.tasks.as_mut() {
+                    tasks::sort(list, sort);
+                }
+            }
             Message::CompleteTask(uid) if private() => {
+                self.untree(&crate::config::TaskNode::Task(uid.clone()));
                 if let Some(list) = self.tasks.as_mut() {
                     list.retain(|t| t.uid != uid);
+                }
+            }
+            Message::AddTaskGroup => {
+                let name = std::mem::take(&mut self.task_input);
+                if !name.trim().is_empty() {
+                    self.pref(|p| {
+                        let id = p.task_groups.iter().map(|g| g.id).max().map_or(1, |id| id.wrapping_add(1));
+                        p.task_groups.push(crate::config::TaskGroup { id, name: name.trim().to_string(), closed: false });
+                    });
+                }
+            }
+            Message::RemoveTaskGroup(id) => {
+                self.untree(&crate::config::TaskNode::Group(id));
+                self.pref(|p| p.task_groups.retain(|g| g.id != id));
+            }
+            Message::TaskDrag(node) => {
+                self.task_over = Some(Some(node.clone()));
+                self.task_drag = Some(node);
+            }
+            Message::TaskDragOver(over) => {
+                if self.task_drag.is_some() {
+                    self.task_over = Some(over);
+                }
+            }
+            Message::TaskDragOut(over) => {
+                if self.task_over.as_ref() == Some(&over) {
+                    self.task_over = None;
+                }
+            }
+            // Let go where no row is (this comes after the row's own word,
+            // if it had one): nothing moves.
+            Message::TaskDragEnd => (self.task_drag, self.task_over) = (None, None),
+            // On the row the pointer is over as it's let go, not the last
+            // one it was seen over: a list that scrolls doesn't say when
+            // the pointer has left it.
+            Message::TaskDrop(over) => {
+                use crate::config::TaskNode;
+                self.task_over = None;
+                let Some(node) = self.task_drag.take() else { return Task::none() };
+                match (&node, &over) {
+                    // Let go where it was pressed: a click, which folds a group.
+                    (TaskNode::Group(id), Some(same)) if *same == node => {
+                        let id = *id;
+                        self.pref(|p| p.task_groups.iter_mut().filter(|g| g.id == id).for_each(|g| g.closed = !g.closed));
+                    }
+                    // And a list; which itself goes nowhere.
+                    (TaskNode::List(id), Some(same)) if *same == node => {
+                        self.pref(|p| match p.task_lists_closed.iter().position(|closed| closed == id) {
+                            Some(at) => _ = p.task_lists_closed.remove(at),
+                            None => p.task_lists_closed.push(id.clone()),
+                        });
+                    }
+                    (TaskNode::List(_), _) => {}
+                    (_, Some(same)) if *same == node => {}
+                    // Onto a list: back to its own (they aren't moved between lists).
+                    (_, Some(TaskNode::List(_))) => self.pref(|p| tasks::put_under(&mut p.task_under, node, None)),
+                    _ => self.pref(|p| tasks::put_under(&mut p.task_under, node, over)),
                 }
             }
             Message::AddTask if private() => {
@@ -6515,6 +6771,7 @@ impl cosmic::Application for App {
                 // Ones being ticked off stay off, whatever a read in between says.
                 if let Some(tasks) = tasks.as_mut() {
                     tasks.retain(|t| !self.completing.contains(&t.uid));
+                    tasks::sort(tasks, self.prefs.task_sort);
                 }
                 self.tasks = tasks;
             }
@@ -6577,6 +6834,11 @@ impl cosmic::Application for App {
             }
             Message::TaskDone(uid, tasks) => {
                 self.completing.retain(|u| *u != uid);
+                // Out of the tree once it's seen gone: one its list didn't
+                // take keeps its place.
+                if tasks.as_ref().is_some_and(|list| !list.iter().any(|t| t.uid == uid)) {
+                    self.untree(&crate::config::TaskNode::Task(uid.clone()));
+                }
                 return self.update(Message::Tasks(tasks));
             }
             Message::Extras(dns, charge, light, gamemode) => {
@@ -6917,7 +7179,7 @@ impl cosmic::Application for App {
                         request.answer(None);
                     }
                     if self.page == Page::Password {
-                        self.page = Page::Main;
+                        self.page = self.home();
                     }
                 }
             }
@@ -6942,7 +7204,7 @@ impl cosmic::Application for App {
                     let answer = matches!(message, Message::PasswordSubmit).then_some((value, self.remember));
                     request.answer(answer);
                 }
-                self.page = Page::Main;
+                self.page = self.home();
             }
             Message::A11y(desktop::A11y::Ready(tx)) => self.a11y = Some(tx),
             Message::A11y(desktop::A11y::Event(event)) => match event {
@@ -7067,6 +7329,11 @@ impl cosmic::Application for App {
                     }
                     self.keyed = keyed;
                     return self.open();
+                }
+                widgets::Command::CloseFullscreen => {
+                    if self.popup.is_some() {
+                        return self.close();
+                    }
                 }
                 widgets::Command::Sync => {
                     return self.update(Message::PrefsChanged);
@@ -7253,6 +7520,17 @@ impl cosmic::Application for App {
                     return self.reconcile_widgets();
                 }
             }
+            // The full screen surface as the compositor made it: the screen
+            // less its panels and docks. A layer surface's first size comes
+            // with its opening, not as a resize.
+            Message::WindowOpened(id, size) => {
+                if self.mode_widgets && self.popup == Some(id) {
+                    let next = (size.width.round() as u32, size.height.round() as u32);
+                    if next.0 >= 320 && next.1 >= 240 {
+                        self.fullscreen_size = Some(next);
+                    }
+                }
+            }
             Message::WindowResized(id, size) => {
                 if self.mode_widgets && self.popup == Some(id) {
                     let next = (size.width.round() as u32, size.height.round() as u32);
@@ -7360,6 +7638,7 @@ impl cosmic::Application for App {
                         wl_output,
                     ))) => Some(Message::OutputGone(wl_output)),
                     iced::Event::Window(window::Event::Resized(size)) => Some(Message::WindowResized(window, size)),
+                    iced::Event::Window(window::Event::Opened { size, .. }) => Some(Message::WindowOpened(window, size)),
                     // Over the panel's button (taken here: mouse_area finds no cursor there).
                     iced::Event::Mouse(iced::mouse::Event::WheelScrolled { delta }) if status == iced::event::Status::Ignored => {
                         Some(Message::Wheel(window, delta))
@@ -7480,6 +7759,14 @@ impl cosmic::Application for App {
                 frost::Update::Measured(id, size) => Message::MenuFrost(id, size),
             }));
         }
+        // A row of the to-dos' card let go anywhere.
+        if self.task_drag.is_some() {
+            subs.push(iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))
+                | iced::Event::Touch(iced::touch::Event::FingerLifted { .. } | iced::touch::Event::FingerLost { .. }) => Some(Message::TaskDragEnd),
+                _ => None,
+            }));
+        }
         Subscription::batch(subs)
     }
 
@@ -7497,245 +7784,337 @@ impl cosmic::Application for App {
             applet.applet_tooltip(element, text, self.popup.is_some(), Message::Surface, None).into()
         };
         let icon = |name: &str, shade: Shade| status_icon(named(name), size, shade);
-        // What comes and goes first (the most fleeting at the very start), then
-        // what's always there, in a fixed order with the clock last: the steady
-        // ones keep their place, and the button its end, as something appears.
-        let mut icons: Vec<Element<'_, Message>> = Vec::new();
-        let mut steady: Vec<Element<'_, Message>> = Vec::new();
-        // The last of the steady ones: the meters, the weather and the clock.
-        let mut readouts: Vec<Element<'_, Message>> = Vec::new();
-        // The clock, when it's to stand in the middle.
-        let mut middle: Option<Element<'_, Message>> = None;
-        // Do not disturb: no bell either; they still wait in the center.
-        if !self.notifications.is_empty() && !self.dnd && !self.prefs.hidden_on_panel(Section::Notifications) {
-            let text = format!("{}: {}", T.notifications, self.notifications.len());
-            // Ringing for a moment when one comes.
-            let ring = match self.notified {
-                Some((_, at)) if self.prefs.animate && at.elapsed() < Duration::from_millis(900) => {
-                    let p = at.elapsed().as_secs_f32() / 0.9;
-                    (p * std::f32::consts::PI * 6.0).sin() * 0.45 * (1.0 - p)
-                }
-                _ => 0.0,
-            };
-            let bell: Element<'static, Message> = icon::icon(named("notification-new-symbolic"))
-                .size(size)
-                .rotation(iced::Rotation::Floating(iced::Radians(ring)))
-                .class(theme::Svg::Custom(std::rc::Rc::new(|theme| iced::widget::svg::Style {
-                    color: Some(theme.cosmic().background(theme.transparent).on.into()),
-                })))
-                .into();
-            icons.push(tip(bell, text));
-        }
-        if let Some((event, minutes)) = (self.prefs.meeting_panel && !self.prefs.hidden_on_panel(Section::Calendar))
-            .then(|| self.next_meeting())
-            .flatten()
-        {
-            let glyph = status_icon(named("x-office-calendar-symbolic"), size, Shade::Plain);
-            // Upright panels: the icon only, as there's no room for words.
-            let shown: Element<'static, Message> = if horizontal {
-                let label = calendar::meeting_label(&event, minutes, T.now);
-                widget::Row::new().spacing(4).align_y(Alignment::Center).push(glyph).push(applet.text(label)).into()
-            } else {
-                glyph
-            };
-            icons.push(tip(shown, format!("{} · {}", event.summary, meeting_details(&event))));
-        }
-        if !self.camera.is_empty() {
-            icons.push(tip(icon("camera-web-symbolic", Shade::Plain), i18n::using("filming", &self.camera)));
-        }
-        if !self.audio.recording.is_empty() {
-            icons.push(tip(icon("audio-input-microphone-symbolic", Shade::Plain), i18n::using("recording", &self.audio.recording)));
-        }
-        // Always shown while recording: what's being filmed is no secret.
-        if let Some((since, _)) = &self.recording {
-            let time = pomodoro::clock(since.elapsed());
-            let shown = widget::Row::new()
-                .spacing(4)
-                .align_y(Alignment::Center)
-                .push(icon("media-record-symbolic", Shade::Alert))
-                .push(applet.text(time.clone()));
-            icons.push(tip(shown.into(), format!("{} · {time}", T.screen_recording)));
-        }
-        if self.prefs.pomodoro_panel && !self.prefs.hidden_on_panel(Section::Controls) && self.pomodoro.started() {
-            let left = pomodoro::clock(self.pomodoro.remaining(Instant::now()));
-            icons.push(tip(applet.text(left.clone()).into(), format!("{} · {left}", self.phase_name())));
-        }
-        if self.vpn_on() {
-            let names: Vec<&str> = self.net.vpns.iter().filter(|v| v.active.is_some()).map(|v| v.name.as_str()).collect();
-            icons.push(tip(icon("network-vpn-symbolic", Shade::Plain), format!("VPN: {}", names.join(", "))));
-        }
-        let connected: Vec<String> = self
-            .bt
-            .devices
-            .iter()
-            .filter(|d| d.connected)
-            .map(|d| d.battery.map_or(d.name.clone(), |b| format!("{} {b}%", d.name)))
-            .collect();
-        // Headphones with a battery: their charge, in place of the Bluetooth icon.
-        let headphones = self.bt.devices.iter().filter(|d| d.connected && d.headphones).find_map(|d| d.battery);
-        match headphones.filter(|_| self.prefs.bt_battery_panel && !self.prefs.hidden_on_panel(Section::Status)) {
-            Some(b) => {
-                let shown = widget::Row::new()
-                    .spacing(4)
-                    .align_y(Alignment::Center)
-                    .push(icon("audio-headphones-symbolic", if b <= 15 { Shade::Alert } else { Shade::Plain }))
-                    .push(applet.text(format!("{b}%")));
-                icons.push(tip(shown.into(), connected.join(", ")));
+        // An icon with what it tells on hover, and what a right click on it
+        // opens by it (see `Solo`), if anything.
+        let place = |element: Element<'static, Message>, text: String, solo: Option<Solo>| -> Element<'static, Message> {
+            let shown = tip(element, text);
+            match solo {
+                Some(solo) => frost::right_click(shown, move |at| Message::Solo(solo, at)).into(),
+                None => shown,
             }
-            None if !connected.is_empty() => icons.push(tip(icon("bluetooth-active-symbolic", Shade::Plain), connected.join(", "))),
-            None => {}
-        }
-        let ap = self.net.access_points.iter().find(|a| a.active);
-        steady.push(match &self.net.primary {
-            Some(p) if p.wired => tip(icon("network-wired-symbolic", Shade::Plain), format!("{}: {}", T.wired, p.name)),
-            Some(p) => {
-                let strength = ap.map_or(0, |a| a.strength);
-                tip(icon(wifi_icon(strength), Shade::Plain), format!("{} · {strength}%", ap.map_or(p.name.as_str(), |a| a.ssid.as_str())))
-            }
-            None if self.wifi_lost.is_some() => tip(icon("network-wireless-disconnected-symbolic", Shade::Alert), T.wifi_dropped.to_string()),
-            None if self.net.wifi_enabled => tip(icon("network-wireless-disconnected-symbolic", Shade::Plain), T.not_connected.to_string()),
-            None => tip(icon("network-disconnected-symbolic", Shade::Plain), T.not_connected.to_string()),
-        });
-        // The network's speed: each figure in a box as wide as the widest
-        // it may be, so nothing beside it moves as it changes.
-        if self.prefs.net_panel && !self.prefs.hidden_on_panel(Section::System) {
-            let figure = |arrow: &str, speed: f64| -> Element<'static, Message> {
-                let widest = applet.text(format!("{arrow}000M")).class(theme::Text::Color(Color::TRANSPARENT));
-                let shown = applet.text(format!("{arrow}{}", system::short_rate(speed))).wrapping(iced::widget::text::Wrapping::None);
-                iced::widget::stack![widest, shown].into()
-            };
-            let (down, up) = self.speed;
-            let shown: Element<'static, Message> = if horizontal {
-                widget::Row::new().spacing(4).push(figure("↓", down)).push(figure("↑", up)).into()
-            } else {
-                widget::Column::new().push(figure("↓", down)).push(figure("↑", up)).into()
-            };
-            steady.push(tip(shown, format!("↓ {} · ↑ {}", system::rate(down), system::rate(up))));
-        }
-        let output = self.audio.outputs.iter().find(|o| o.default).map_or("", |o| o.description.as_str());
-        let speaker = if self.audio.muted {
-            tip(icon("audio-volume-muted-symbolic", Shade::Plain), format!("{output} · {}", T.muted))
-        } else {
-            tip(icon("audio-volume-high-symbolic", Shade::Plain), format!("{output} · {:.0}%", self.audio.volume * 100.0))
         };
-        steady.push(speaker);
-        // The tiles' own icons: the ones on, or all with the off ones faint.
-        // All of them stay where they are; only the ones on come and go, so
-        // they end the first group.
-        let held = if self.prefs.panel_icons == PanelIcons::All { &mut steady } else { &mut icons };
-        if !self.prefs.hidden_on_panel(Section::Controls) {
-            for tile in self.prefs.tiles.iter().filter(|t| !t.has_status_icon() && self.available(**t)) {
-                // A recording has its own dot.
-                if *tile == Tile::Record {
-                    continue;
-                }
-                let view = self.tile(*tile);
-                let shortcut = matches!(tile, Tile::Screenshot | Tile::Workspaces | Tile::ColorPicker | Tile::Ocr);
-                let shade = match self.prefs.panel_icons {
-                    PanelIcons::Active if view.on => Shade::Plain,
-                    PanelIcons::All if !shortcut => if view.on { Shade::Plain } else { Shade::Faint },
-                    _ => continue,
-                };
-                let text = if view.subtitle.is_empty() { view.title.clone() } else { format!("{} · {}", view.title, view.subtitle) };
-                held.push(tip(status_icon(view.icon, size, shade), text));
+        // Each in the order set (`Prefs::panel_order`), with the group it's
+        // of. Unset, what comes and goes is first (the most fleeting at the
+        // very start), then what's always there, the clock last: the steady
+        // ones keep their place, and the button its end, as something appears.
+        let steady_tiles = self.prefs.steady_tiles();
+        let mut items: Vec<(u8, Element<'_, Message>)> = Vec::new();
+        for item in self.prefs.panel_order() {
+            let group = item.group(steady_tiles);
+            let mut put = |element: Element<'static, Message>| items.push((group, element));
+            // Each as set (`Prefs::panel_show`): not at all, while there's
+            // something to it, or always: faint then while there's nothing.
+            let show = self.prefs.panel_show(item);
+            if show == PanelShow::Never && item != PanelItem::Tiles {
+                continue;
             }
-        }
-        if let Some(b) = &self.battery {
-            // Just plugged in: the fill sweeps up to where it is, a bolt flashing over it.
-            let zap = self.plugged.and_then(|at| flourish::zap(at.elapsed()));
-            let fill = zap.map_or(b.percent, |(sweep, _)| b.percent * f64::from(sweep));
-            let handle = icons::battery(fill, b.charging, self.charge_limited());
-            let low = self.prefs.low_battery_badge && !b.charging && b.percent <= 20.0;
-            let left = b.left.map_or(String::new(), |d| format!(" ({})", hours_minutes(d)));
-            let mut shown = status_icon(handle, size, if low { Shade::Alert } else { Shade::Plain });
-            if let Some((_, flash)) = zap {
-                let bolt = icon::icon(icons::bolt()).size(size).opacity(flash).class(theme::Svg::Custom(std::rc::Rc::new(|theme| {
-                    iced::widget::svg::Style { color: Some(theme.cosmic().accent_color().into()) }
-                })));
-                shown = iced::widget::stack![shown, bolt].into();
-            }
-            // The time left (or until full) beside it, while UPower knows it.
-            if let Some(d) = b.left.filter(|_| self.prefs.battery_time_panel && !self.prefs.hidden_on_panel(Section::Status)) {
-                let time = applet.text(hours_minutes(d));
-                shown = if horizontal {
-                    widget::Row::new().spacing(4).align_y(Alignment::Center).push(shown).push(time).into()
-                } else {
-                    widget::Column::new().align_x(Alignment::Center).push(shown).push(time).into()
-                };
-            }
-            steady.push(tip(shown, format!("{:.0}%{left}", b.percent)));
-        }
-        // Each assistant's meter (its session and week) and the session's
-        // share; every window and when it starts over, on hover.
-        let mut read: Vec<&usage::Provider> = self.usage_shown().collect();
-        let fullest = self.prefs.usage_panel_fullest;
-        if fullest {
-            // Only the assistant nearest a limit.
-            read = read.into_iter().max_by(|a, b| a.fullest().total_cmp(&b.fullest())).into_iter().collect();
-        }
-        if self.usage_wanted() && self.prefs.usage_panel && !self.prefs.hidden_on_panel(Section::Usage) && !read.is_empty() {
-            let meters = read.iter().fold(widget::Row::new().spacing(gap), |row, p| {
-                let severe = p.limits.iter().any(|l| l.severe);
-                let (first, second) = p.pair();
-                let meter = icons::meter(self.share(first), self.share(second));
-                let shown = self.share(if fullest { p.fullest() } else { p.headline().map_or(0.0, |l| l.percent) });
-                row.push(
-                    widget::Row::new()
-                        .spacing(4)
-                        .align_y(Alignment::Center)
-                        .push(status_icon(meter, size, if severe { Shade::Alert } else { Shade::Plain }))
-                        .push(applet.text(format!("{shown:.0}%"))),
-                )
-            });
-            readouts.push(tip(meters.into(), self.usage_summary()));
-        }
-        if let Some(w) = self.weather.as_ref().filter(|_| self.prefs.weather_panel && !self.prefs.hidden_on_panel(Section::Weather)) {
-            let shown = widget::Row::new()
-                .spacing(4)
-                .align_y(Alignment::Center)
-                .push(status_icon(named(w.condition.icon(w.day)), size, Shade::Plain))
-                .push(applet.text(format!("{:.0}°", w.temperature)));
-            readouts.push(tip(shown.into(), format!("{} · {} · {}", w.place, condition_name(w.condition), format!("{:.0}°", w.temperature))));
-        }
-        if self.prefs.clock {
-            let date = self.now.date();
-            let seconds = self.prefs.clock_seconds;
-            // With seconds, the time as it is at this draw (a preview's stands still).
-            let now = if seconds && preview().is_none() { jiff::ZonedDateTime::now() } else { self.now.clone() };
-            let clock = if horizontal {
-                // "Dec 2, 14:30": the date and the time written together, as
-                // COSMIC's clock writes them; or the time alone.
-                let time = match (self.prefs.clock_date, seconds) {
-                    (true, _) => i18n::short_date_time(now.datetime(), seconds),
-                    (false, true) => i18n::clock_seconds(now.time()),
-                    (false, false) => i18n::clock(now.time()),
-                };
-                // "Thu Dec 2, 14:30": the day of the week before, if set.
-                let time = if self.prefs.clock_weekday { format!("{} {time}", i18n::weekday_short(date)) } else { time };
-                // "14:30 · 08:30 EST": the second time zone's after ours (no
-                // seconds again: they're the same).
-                let time = match self.zone.as_ref().filter(|_| !self.prefs.hidden_on_panel(Section::Clocks)) {
-                    Some(zone) => {
-                        let there = self.now.with_time_zone(zone.clone());
-                        format!("{time} · {} {}", i18n::clock(there.time()), there.strftime("%Z"))
+            let always = show == PanelShow::Always;
+            let idle = |name: &str| icon(name, Shade::Faint);
+            match item {
+                // Do not disturb: no bell either; they still wait in the center.
+                PanelItem::Notifications if self.prefs.hidden_on_panel(Section::Notifications) => {}
+                PanelItem::Notifications => {
+                    if self.notifications.is_empty() || self.dnd {
+                        if always {
+                            let name = if self.dnd { "notification-disabled-symbolic" } else { "notification-symbolic" };
+                            put(place(idle(name), T.notifications.to_string(), Some(Solo::Card(Section::Notifications))));
+                        }
+                    } else {
+                        let text = format!("{}: {}", T.notifications, self.notifications.len());
+                        // Ringing for a moment when one comes.
+                        let ring = match self.notified {
+                            Some((_, at)) if self.prefs.animate && at.elapsed() < Duration::from_millis(900) => {
+                                let p = at.elapsed().as_secs_f32() / 0.9;
+                                (p * std::f32::consts::PI * 6.0).sin() * 0.45 * (1.0 - p)
+                            }
+                            _ => 0.0,
+                        };
+                        let bell: Element<'static, Message> = icon::icon(named("notification-new-symbolic"))
+                            .size(size)
+                            .rotation(iced::Rotation::Floating(iced::Radians(ring)))
+                            .class(theme::Svg::Custom(std::rc::Rc::new(|theme| iced::widget::svg::Style {
+                                color: Some(theme.cosmic().background(theme.transparent).on.into()),
+                            })))
+                            .into();
+                        put(place(bell, text, Some(Solo::Card(Section::Notifications))));
                     }
-                    None => time,
-                };
-                // "Week 49  Dec 2, 14:30": the week before, if set.
-                let week = self.prefs.clock_week.then(|| i18n::week(date));
-                week.into_iter().chain([time]).collect::<Vec<_>>().join("  ")
-            } else {
-                let hour = if i18n::twelve_hours() { "%I" } else { "%H" };
-                now.strftime(&format!("{hour}\n%M{}", if seconds { "\n%S" } else { "" })).to_string()
-            };
-            let clock = tip(applet.text(clock).into(), i18n::long_date(date));
-            if self.prefs.clock_middle { middle = Some(clock) } else { readouts.push(clock) }
+                }
+                PanelItem::Meeting if self.prefs.hidden_on_panel(Section::Calendar) => {}
+                PanelItem::Meeting => {
+                    if let Some((event, minutes)) = self.next_meeting() {
+                        let glyph = status_icon(named("x-office-calendar-symbolic"), size, Shade::Plain);
+                        // Upright panels: the icon only, as there's no room for words.
+                        let shown: Element<'static, Message> = if horizontal {
+                            let label = calendar::meeting_label(&event, minutes, T.now);
+                            widget::Row::new().spacing(4).align_y(Alignment::Center).push(glyph).push(applet.text(label)).into()
+                        } else {
+                            glyph
+                        };
+                        put(place(shown, format!("{} · {}", event.summary, meeting_details(&event)), Some(Solo::Card(Section::Calendar))));
+                    } else if always {
+                        put(place(idle("x-office-calendar-symbolic"), T.next_meeting.to_string(), Some(Solo::Card(Section::Calendar))));
+                    }
+                }
+                PanelItem::Camera => {
+                    if !self.camera.is_empty() {
+                        put(place(icon("camera-web-symbolic", Shade::Plain), i18n::using("filming", &self.camera), None));
+                    } else if always {
+                        put(place(idle("camera-web-symbolic"), T.camera.to_string(), None));
+                    }
+                }
+                PanelItem::Microphone => {
+                    let solo = Some(Solo::Card(Section::Audio));
+                    if !self.audio.recording.is_empty() {
+                        let text = i18n::using("recording", &self.audio.recording);
+                        put(place(icon("audio-input-microphone-symbolic", Shade::Plain), text, solo));
+                    } else if always {
+                        put(place(idle("audio-input-microphone-symbolic"), T.mic.to_string(), solo));
+                    }
+                }
+                PanelItem::Recording if self.recording.is_none() => {
+                    if always {
+                        put(place(idle("media-record-symbolic"), T.screen_recording.to_string(), None));
+                    }
+                }
+                PanelItem::Recording => {
+                    if let Some((since, _)) = &self.recording {
+                        let time = pomodoro::clock(since.elapsed());
+                        let shown = widget::Row::new()
+                            .spacing(4)
+                            .align_y(Alignment::Center)
+                            .push(icon("media-record-symbolic", Shade::Alert))
+                            .push(applet.text(time.clone()));
+                        put(place(shown.into(), format!("{} · {time}", T.screen_recording), None));
+                    }
+                }
+                PanelItem::Pomodoro if self.prefs.hidden_on_panel(Section::Controls) => {}
+                PanelItem::Pomodoro => {
+                    let solo = Some(Solo::Page(Page::Pomodoro));
+                    if self.pomodoro.started() {
+                        let left = pomodoro::clock(self.pomodoro.remaining(Instant::now()));
+                        // Its sign by the time (the tile's icon, as it was), where there's room.
+                        let shown: Element<'static, Message> = if horizontal {
+                            widget::Row::new().spacing(4).align_y(Alignment::Center).push(icon("alarm-symbolic", Shade::Plain)).push(applet.text(left.clone())).into()
+                        } else {
+                            applet.text(left.clone()).into()
+                        };
+                        put(place(shown, format!("{} · {left}", self.phase_name()), solo));
+                    } else if always {
+                        put(place(idle("alarm-symbolic"), T.pomodoro.to_string(), solo));
+                    }
+                }
+                PanelItem::Vpn => {
+                    let solo = Some(Solo::Page(Page::Vpn));
+                    if self.vpn_on() {
+                        let names: Vec<&str> = self.net.vpns.iter().filter(|v| v.active.is_some()).map(|v| v.name.as_str()).collect();
+                        put(place(icon("network-vpn-symbolic", Shade::Plain), format!("VPN: {}", names.join(", ")), solo));
+                    } else if always {
+                        put(place(idle("network-vpn-symbolic"), T.vpn.to_string(), solo));
+                    }
+                }
+                PanelItem::Bluetooth => {
+                    let connected: Vec<String> = self
+                        .bt
+                        .devices
+                        .iter()
+                        .filter(|d| d.connected)
+                        .map(|d| d.battery.map_or(d.name.clone(), |b| format!("{} {b}%", d.name)))
+                        .collect();
+                    let solo = Some(Solo::Page(Page::Bluetooth));
+                    // Headphones with a battery: their charge, in place of the Bluetooth icon.
+                    let headphones = self.bt.devices.iter().filter(|d| d.connected && d.headphones).find_map(|d| d.battery);
+                    match headphones.filter(|_| self.prefs.bt_battery_panel && !self.prefs.hidden_on_panel(Section::Status)) {
+                        Some(b) => {
+                            let shown = widget::Row::new()
+                                .spacing(4)
+                                .align_y(Alignment::Center)
+                                .push(icon("audio-headphones-symbolic", if b <= 15 { Shade::Alert } else { Shade::Plain }))
+                                .push(applet.text(format!("{b}%")));
+                            put(place(shown.into(), connected.join(", "), solo));
+                        }
+                        None if !connected.is_empty() => put(place(icon("bluetooth-active-symbolic", Shade::Plain), connected.join(", "), solo)),
+                        None if always => {
+                            let name = if self.bt.powered { "bluetooth-symbolic" } else { "bluetooth-disabled-symbolic" };
+                            put(place(idle(name), T.bluetooth.to_string(), solo));
+                        }
+                        None => {}
+                    }
+                }
+                PanelItem::Network => {
+                    let ap = self.net.access_points.iter().find(|a| a.active);
+                    let (glyph, text) = match &self.net.primary {
+                        Some(p) if p.wired => (icon("network-wired-symbolic", Shade::Plain), format!("{}: {}", T.wired, p.name)),
+                        Some(p) => {
+                            let strength = ap.map_or(0, |a| a.strength);
+                            (icon(wifi_icon(strength), Shade::Plain), format!("{} · {strength}%", ap.map_or(p.name.as_str(), |a| a.ssid.as_str())))
+                        }
+                        None if self.wifi_lost.is_some() => (icon("network-wireless-disconnected-symbolic", Shade::Alert), T.wifi_dropped.to_string()),
+                        None if self.net.wifi_enabled => (icon("network-wireless-disconnected-symbolic", Shade::Plain), T.not_connected.to_string()),
+                        None => (icon("network-disconnected-symbolic", Shade::Plain), T.not_connected.to_string()),
+                    };
+                    // The connection's own page on a cable, the networks' otherwise.
+                    let wired = self.net.primary.as_ref().is_some_and(|p| p.wired);
+                    put(place(glyph, text, Some(Solo::Page(if wired { Page::Network } else { Page::Wifi }))));
+                }
+                // The network's speed: each figure in a box as wide as the widest
+                // it may be, so nothing beside it moves as it changes.
+                PanelItem::Speed => {
+                    if !self.prefs.hidden_on_panel(Section::System) {
+                        let figure = |arrow: &str, speed: f64| -> Element<'static, Message> {
+                            let widest = applet.text(format!("{arrow}000M")).class(theme::Text::Color(Color::TRANSPARENT));
+                            let shown = applet.text(format!("{arrow}{}", system::short_rate(speed))).wrapping(iced::widget::text::Wrapping::None);
+                            iced::widget::stack![widest, shown].into()
+                        };
+                        let (down, up) = self.speed;
+                        let shown: Element<'static, Message> = if horizontal {
+                            widget::Row::new().spacing(4).push(figure("↓", down)).push(figure("↑", up)).into()
+                        } else {
+                            widget::Column::new().push(figure("↓", down)).push(figure("↑", up)).into()
+                        };
+                        put(place(shown, format!("↓ {} · ↑ {}", system::rate(down), system::rate(up)), Some(Solo::Card(Section::System))));
+                    }
+                }
+                PanelItem::Volume => {
+                    let output = self.audio.outputs.iter().find(|o| o.default).map_or("", |o| o.description.as_str());
+                    let (name, text) = if self.audio.muted {
+                        ("audio-volume-muted-symbolic", format!("{output} · {}", T.muted))
+                    } else {
+                        ("audio-volume-high-symbolic", format!("{output} · {:.0}%", self.audio.volume * 100.0))
+                    };
+                    put(place(icon(name, Shade::Plain), text, Some(Solo::Card(Section::Audio))));
+                }
+                // The tiles' own icons, each as set (`Prefs::tile_show`): while
+                // it's on, or always, faint while it's off. A right click opens
+                // the page behind a tile's arrow, or does what a tile only does
+                // (a screenshot, a color picked); another has nothing to open.
+                PanelItem::Tiles => {
+                    if !self.prefs.hidden_on_panel(Section::Controls) {
+                        for tile in self.prefs.panel_tiles().into_iter().filter(|t| self.available(*t)) {
+                            let view = self.tile(tile);
+                            let shade = match self.prefs.tile_show(tile) {
+                                // (One that only does something is never on.)
+                                _ if view.on => Shade::Plain,
+                                PanelShow::Always if tile.is_shortcut() => Shade::Plain,
+                                PanelShow::Always => Shade::Faint,
+                                _ => continue,
+                            };
+                            let text = if view.subtitle.is_empty() { view.title.clone() } else { format!("{} · {}", view.title, view.subtitle) };
+                            let shown = tip(status_icon(view.icon, size, shade), text);
+                            put(match view.page {
+                                Some(page) => frost::right_click(shown, move |at| Message::Solo(Solo::Page(page), at)).into(),
+                                // One that only does something: a right click does it.
+                                None if tile.is_shortcut() => frost::right_click(shown, move |_| Message::TileClick(tile)).into(),
+                                None => shown,
+                            });
+                        }
+                    }
+                }
+                PanelItem::Battery => {
+                    if let Some(b) = &self.battery {
+                        // Just plugged in: the fill sweeps up to where it is, a bolt flashing over it.
+                        let zap = self.plugged.and_then(|at| flourish::zap(at.elapsed()));
+                        let fill = zap.map_or(b.percent, |(sweep, _)| b.percent * f64::from(sweep));
+                        let handle = icons::battery(fill, b.charging, self.charge_limited());
+                        let low = self.prefs.low_battery_badge && !b.charging && b.percent <= 20.0;
+                        let left = b.left.map_or(String::new(), |d| format!(" ({})", hours_minutes(d)));
+                        let mut shown = status_icon(handle, size, if low { Shade::Alert } else { Shade::Plain });
+                        if let Some((_, flash)) = zap {
+                            let bolt = icon::icon(icons::bolt()).size(size).opacity(flash).class(theme::Svg::Custom(std::rc::Rc::new(|theme| {
+                                iced::widget::svg::Style { color: Some(theme.cosmic().accent_color().into()) }
+                            })));
+                            shown = iced::widget::stack![shown, bolt].into();
+                        }
+                        // The time left (or until full) beside it, while UPower knows it.
+                        if let Some(d) = b.left.filter(|_| self.prefs.battery_time_panel && !self.prefs.hidden_on_panel(Section::Status)) {
+                            let time = applet.text(hours_minutes(d));
+                            shown = if horizontal {
+                                widget::Row::new().spacing(4).align_y(Alignment::Center).push(shown).push(time).into()
+                            } else {
+                                widget::Column::new().align_x(Alignment::Center).push(shown).push(time).into()
+                            };
+                        }
+                        put(place(shown, format!("{:.0}%{left}", b.percent), Some(Solo::Page(Page::Power))));
+                    }
+                }
+                // Each assistant's meter (its session and week) and the session's
+                // share; every window and when it starts over, on hover.
+                PanelItem::Usage => {
+                    let mut read: Vec<&usage::Provider> = self.usage_shown().collect();
+                    let fullest = self.prefs.usage_panel_fullest;
+                    if fullest {
+                        // Only the assistant nearest a limit.
+                        read = read.into_iter().max_by(|a, b| a.fullest().total_cmp(&b.fullest())).into_iter().collect();
+                    }
+                    if self.usage_wanted() && !self.prefs.hidden_on_panel(Section::Usage) && !read.is_empty() {
+                        let meters = read.iter().fold(widget::Row::new().spacing(gap), |row, p| {
+                            let severe = p.limits.iter().any(|l| l.severe);
+                            let (first, second) = p.pair();
+                            let meter = icons::meter(self.share(first), self.share(second));
+                            let shown = self.share(if fullest { p.fullest() } else { p.headline().map_or(0.0, |l| l.percent) });
+                            row.push(
+                                widget::Row::new()
+                                    .spacing(4)
+                                    .align_y(Alignment::Center)
+                                    .push(status_icon(meter, size, if severe { Shade::Alert } else { Shade::Plain }))
+                                    .push(applet.text(format!("{shown:.0}%"))),
+                            )
+                        });
+                        put(place(meters.into(), self.usage_summary(), Some(Solo::Card(Section::Usage))));
+                    }
+                }
+                PanelItem::Weather => {
+                    if let Some(w) = self.weather.as_ref().filter(|_| !self.prefs.hidden_on_panel(Section::Weather)) {
+                        let shown = widget::Row::new()
+                            .spacing(4)
+                            .align_y(Alignment::Center)
+                            .push(status_icon(named(w.condition.icon(w.day)), size, Shade::Plain))
+                            .push(applet.text(format!("{:.0}°", w.temperature)));
+                        let text = format!("{} · {} · {:.0}°", w.place, condition_name(w.condition), w.temperature);
+                        put(place(shown.into(), text, Some(Solo::Card(Section::Weather))));
+                    }
+                }
+                PanelItem::Clock => {
+                    {
+                        let date = self.now.date();
+                        let seconds = self.prefs.clock_seconds;
+                        // With seconds, the time as it is at this draw (a preview's stands still).
+                        let now = if seconds && preview().is_none() { jiff::ZonedDateTime::now() } else { self.now.clone() };
+                        let clock = if horizontal {
+                            // "Dec 2, 14:30": the date and the time written together, as
+                            // COSMIC's clock writes them; or the time alone.
+                            let time = match (self.prefs.clock_date, seconds) {
+                                (true, _) => i18n::short_date_time(now.datetime(), seconds),
+                                (false, true) => i18n::clock_seconds(now.time()),
+                                (false, false) => i18n::clock(now.time()),
+                            };
+                            // "Thu Dec 2, 14:30": the day of the week before, if set.
+                            let time = if self.prefs.clock_weekday { format!("{} {time}", i18n::weekday_short(date)) } else { time };
+                            // "14:30 · 08:30 EST": the second time zone's after ours (no
+                            // seconds again: they're the same).
+                            let time = match self.zone.as_ref().filter(|_| !self.prefs.hidden_on_panel(Section::Clocks)) {
+                                Some(zone) => {
+                                    let there = self.now.with_time_zone(zone.clone());
+                                    format!("{time} · {} {}", i18n::clock(there.time()), there.strftime("%Z"))
+                                }
+                                None => time,
+                            };
+                            // "Week 49  Dec 2, 14:30": the week before, if set.
+                            let week = self.prefs.clock_week.then(|| i18n::week(date));
+                            week.into_iter().chain([time]).collect::<Vec<_>>().join("  ")
+                        } else {
+                            let hour = if i18n::twelve_hours() { "%I" } else { "%H" };
+                            now.strftime(&format!("{hour}\n%M{}", if seconds { "\n%S" } else { "" })).to_string()
+                        };
+                        put(place(applet.text(clock).into(), i18n::long_date(date), Some(Solo::Card(Section::Calendar))));
+                    }
+                }
+            }
         }
-        // Three groups, with a wider gap between when asked for: what's come
-        // up, the system's state, and the readouts with the clock. Twice the
-        // gap, but never less than 6 more, so it shows even at Small; an
-        // empty group leaves no gap.
-        let between = if self.prefs.group_icons { gap + gap.max(6) } else { gap };
+        // Everything set never to show, or nothing going on: Orbit's own
+        // sign, so there's still a button to open the popup with.
+        if items.is_empty() {
+            items.push((0, icon(&format!("{}-symbolic", crate::APP_ID), Shade::Plain)));
+        }
         fn line(children: Vec<Element<'_, Message>>, spacing: u16, horizontal: bool) -> Element<'_, Message> {
             if horizontal {
                 widget::row::with_children(children).spacing(spacing).align_y(Alignment::Center).into()
@@ -7743,13 +8122,27 @@ impl cosmic::Application for App {
                 widget::column::with_children(children).spacing(spacing).align_x(Alignment::Center).into()
             }
         }
-        let group = |groups: Vec<Vec<Element<'a, Message>>>| -> Element<'a, Message> {
-            line(groups.into_iter().filter(|g| !g.is_empty()).map(|g| line(g, gap, horizontal)).collect(), between, horizontal)
-        };
-        let content = match middle {
-            // What's come up and the system's state before it, the readouts after.
-            Some(clock) => balance::balanced(group(vec![icons, steady]), clock, group(vec![readouts]), between.into(), horizontal).into(),
-            None => group(vec![icons, steady, readouts]),
+        // With a wider gap between the groups when asked for: twice the gap,
+        // but never less than 6 more, so it shows even at Small. Neighbours
+        // of one group stand together, wherever the order set has put them.
+        let content = if self.prefs.group_icons {
+            let between = gap + gap.max(6);
+            let mut runs: Vec<Element<'_, Message>> = Vec::new();
+            let mut run: Vec<Element<'_, Message>> = Vec::new();
+            let mut last = None;
+            for (group, element) in items {
+                if last.is_some_and(|l| l != group) {
+                    runs.push(line(std::mem::take(&mut run), gap, horizontal));
+                }
+                last = Some(group);
+                run.push(element);
+            }
+            if !run.is_empty() {
+                runs.push(line(run, gap, horizontal));
+            }
+            line(runs, between, horizontal)
+        } else {
+            line(items.into_iter().map(|(_, element)| element).collect(), gap, horizontal)
         };
         let (major, minor) = applet.suggested_padding(true);
         let button = button::custom(content)
@@ -7777,10 +8170,12 @@ impl cosmic::Application for App {
         if self.popup != Some(id) && self.closing.is_none_or(|(closing, _)| closing != id) {
             return text::body("").into();
         }
-        let layout = if self.mode_widgets { Layout::Fullscreen } else { self.prefs.layout };
+        let layout = self.layout();
         let main = self.page == Page::Main;
         let width = if main { self.main_width() } else { WIDTH };
-        let content = if main {
+        let content = if let (true, Some(Solo::Card(section))) = (main, self.solo) {
+            self.solo_page(section)
+        } else if main {
             // All the cards rising as one; in a side panel they come in with it.
             let rise = match (self.prefs.entrance, layout.side()) {
                 // Its bounce no higher than the room above it (see `edge_room`).

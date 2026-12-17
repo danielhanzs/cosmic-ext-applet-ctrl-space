@@ -19,6 +19,7 @@ pub const SNAP_THRESHOLD: i32 = 18;
 pub enum Command {
     ToggleEdit,
     ToggleFullscreen(bool),
+    CloseFullscreen,
     Sync,
     PopupOpen(bool),
 }
@@ -35,6 +36,10 @@ impl WidgetsService {
 
     async fn toggle_fullscreen(&mut self, keyed: bool) {
         _ = self.tx.try_send(Command::ToggleFullscreen(keyed));
+    }
+
+    async fn close_fullscreen(&mut self) {
+        _ = self.tx.try_send(Command::CloseFullscreen);
     }
 
     async fn sync(&mut self) {
@@ -305,6 +310,16 @@ pub async fn toggle_fullscreen(keyed: bool) {
     if !matches!(tokio::time::timeout(std::time::Duration::from_millis(600), call).await, Ok(Ok(()))) {
         spawn_daemon(false, true, keyed);
     }
+}
+
+/// Puts the daemon's full screen popup away, if it's up: no daemon, nothing to close.
+pub async fn close_fullscreen() {
+    let call = async {
+        let bus = crate::bus::session().await?;
+        bus.call_method(Some(NAME), PATH, Some(NAME), "CloseFullscreen", &()).await?;
+        zbus::Result::Ok(())
+    };
+    _ = tokio::time::timeout(std::time::Duration::from_millis(600), call).await;
 }
 
 /// Entrypoint for `--widgets` (and optional `--edit` / `--fullscreen` / `--keyed`).

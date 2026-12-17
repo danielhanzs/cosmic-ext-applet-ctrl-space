@@ -209,7 +209,9 @@ your next meeting ("Standup · 5 min"), the network's speed and the battery's
 time left. The clock can show seconds, the week's number and a second time
 zone. A red badge shows when the battery is low or Wi-Fi drops, and a red dot
 with a timer while the screen is recorded. Icons that come and go sit before
-the ones always there, so those keep their place.
+the ones always there, so those keep their place. Each one, and each tile's
+icon (on the controls' card or not), is set on its own: off, while it's
+active, or always there.
 
 **Tiles:** Wi-Fi, Bluetooth, VPN, power mode, Do not disturb, dark style,
 airplane mode, microphone, keep awake, tiling, hotspot, pomodoro (with daily
@@ -230,7 +232,10 @@ or when an app starts.
 keyboard backlight. The mouse wheel moves them too.
 
 **Mouse and keyboard:** scroll over Orbit's panel button to change the
-volume, middle-click it to mute. Scroll over the calendar to change months.
+volume, middle-click it to mute. Right-click one of its icons to open that
+icon's own card or page by it (the weather, the calendar, Bluetooth…); the
+icons' order is yours to set, by dragging them in the settings. Scroll over
+the calendar to change months.
 Esc goes back a page or closes the popup; Tab, `↑`/`↓` (or `Ctrl+N`/`P`,
 `Ctrl+J`/`K`) navigate results and Enter launches the highlighted item. Start
 typing anywhere in the popup to search **open windows**, **installed

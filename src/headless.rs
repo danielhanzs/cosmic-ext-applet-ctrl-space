@@ -101,6 +101,32 @@ fn drawn<'a, Message: 'a>(view: cosmic::Element<'a, Message>, size: (f32, f32), 
     Some(renderer.screenshot(Size::new(size.0.ceil() as u32, size.1.ceil() as u32), 1.0, theme.cosmic().bg_color().into()))
 }
 
+/// What the view says to `button` pressed and let go over it, at a stop of
+/// the pointer after the other, `step` apart.
+pub fn clicks<'a, Message: 'a>(view: cosmic::Element<'a, Message>, size: (f32, f32), button: mouse::Button, step: f32) -> Vec<Message> {
+    let mut renderer =
+        iced::futures::executor::block_on(<cosmic::Renderer as Headless>::new(iced::Font::default(), iced::Pixels(14.0), Some("tiny-skia")))
+            .expect("the software renderer");
+    let mut ui = UserInterface::build(view, Size::new(size.0, size.1), Cache::default(), &mut renderer);
+    let mut messages = Vec::new();
+    let (mut x, mut y) = (step / 2.0, step / 2.0);
+    while y < size.1 {
+        while x < size.0 {
+            let at = Point::new(x, y);
+            let events = [
+                iced::Event::Mouse(mouse::Event::CursorMoved { position: at }),
+                iced::Event::Mouse(mouse::Event::ButtonPressed(button)),
+                iced::Event::Mouse(mouse::Event::ButtonReleased(button)),
+            ];
+            _ = ui.update(&events, mouse::Cursor::Available(at), &mut renderer, &mut clipboard::Null, &mut messages);
+            x += step;
+        }
+        x = step / 2.0;
+        y += step;
+    }
+    messages
+}
+
 /// How far apart the pointer's stops are, at the closest.
 const STEP: f32 = 28.0;
 /// About how many stops the pointer makes over a large view.

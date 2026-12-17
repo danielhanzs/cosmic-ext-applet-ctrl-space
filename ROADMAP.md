@@ -3,9 +3,9 @@
 Tervezett következő fejlesztések és javítások.
 
 ## ✨ Features & Improvements
-- [ ] Panel icon manual ordering (drag & drop)
-- [ ] Make task cards scrollable
-- [ ] Add task ordering options
+- [x] Panel icon manual ordering (drag & drop)
+- [x] Make task cards scrollable
+- [x] Add task ordering options
 
 ## 🐛 Bug Fixes
-- [ ] Fix top cosmic panel scroll problems
+- [x] Fix top cosmic panel scroll problems

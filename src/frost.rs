@@ -621,6 +621,45 @@ impl<Message, Theme, Renderer: renderer::Renderer> Widget<Message, Theme, Render
 
 element!(Anchor);
 
+/// Something a right click opens a popup of its own from (an icon on the
+/// panel's button): told where it's laid out, for the popup to open by it.
+/// Only a click nothing inside took, and the button around never sees it.
+pub struct RightClick<'a, Message, Theme, Renderer>(Content<'a, Message, Theme, Renderer>, Box<dyn Fn(Rectangle) -> Message + 'a>);
+
+pub fn right_click<'a, Message, Theme, Renderer>(
+    content: impl Into<Content<'a, Message, Theme, Renderer>>,
+    on_click: impl Fn(Rectangle) -> Message + 'a,
+) -> RightClick<'a, Message, Theme, Renderer> {
+    RightClick(content.into(), Box::new(on_click))
+}
+
+impl<Message, Theme, Renderer: renderer::Renderer> Widget<Message, Theme, Renderer> for RightClick<'_, Message, Theme, Renderer> {
+    passthrough!(0);
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        self.0.as_widget_mut().update(tree, event, layout, cursor, renderer, clipboard, shell, viewport);
+        // As the button comes up, not down: cosmic-panel then gives the
+        // keyboard to the surface under the pointer, and a popup opened on
+        // the press would lose it to the panel's button.
+        if matches!(event, Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right))) && !shell.is_event_captured() && cursor.is_over(layout.bounds()) {
+            shell.publish((self.1)(layout.bounds()));
+            shell.capture_event();
+        }
+    }
+}
+
+element!(RightClick);
+
 /// The whole of a popup's own surface: queues its size whenever it's drawn
 /// at a new one, so its blur can be asked for via [`subscription`].
 pub struct Measured<'a, Message, Theme, Renderer> {

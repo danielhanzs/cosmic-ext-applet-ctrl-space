@@ -147,7 +147,7 @@ impl App {
         });
         let counting = self.countdown();
         // Closed, the countdown stands here; open, on a line of its own.
-        let summary = match (next, &self.events, counting.as_ref().filter(|_| !self.prefs.calendar_open)) {
+        let summary = match (next, &self.events, counting.as_ref().filter(|_| !self.unfolded(Section::Calendar, self.prefs.calendar_open))) {
             (Some(e), ..) => match e.start {
                 Some(start) => format!("{} {}", i18n::clock(start), e.summary),
                 None => e.summary.clone(),
@@ -158,7 +158,7 @@ impl App {
             (None, Some(_), None) => T.no_events.to_string(),
             (None, None, _) => T.no_calendar.to_string(),
         };
-        let shown = self.openness("calendar", self.prefs.calendar_open);
+        let shown = self.openness("calendar", self.unfolded(Section::Calendar, self.prefs.calendar_open));
         let label = widget::Row::new()
             .spacing(12)
             .align_y(Alignment::Center)
@@ -759,7 +759,7 @@ impl App {
             wheel(card, Message::WeatherWheel).into()
         };
         let dots = || (count > 1).then(|| container(carousel_dots(count, index, Message::WeatherPlace)).center_x(Length::Fill).padding([0, 0, 8, 0]));
-        let shown = self.openness("weather", self.prefs.weather_open);
+        let shown = self.openness("weather", self.unfolded(Section::Weather, self.prefs.weather_open));
         let Some(w) = w else {
             // Not yet read, offline, or no place found. Another place's: its name while it's read.
             let (said, again, reading) = match other {
@@ -1161,7 +1161,7 @@ impl App {
     }
 
     pub(super) fn notifications_view(&self) -> Element<'_, Message> {
-        let shown = self.openness("notifications", self.prefs.notifications_open);
+        let shown = self.openness("notifications", self.unfolded(Section::Notifications, self.prefs.notifications_open));
         let count = self.notifications.len();
         let clear = (count > 0).then(|| header_tip_button("user-trash-full-symbolic", T.clear_all, Some(Message::NotificationsClear)));
         let head = self.collapsible_head(
@@ -1756,17 +1756,39 @@ impl App {
         column.into()
     }
 
-    /// The open to-dos, soonest first: ticked off with a click.
+    /// The open to-dos, in the order chosen at their head: ticked off with a
+    /// click, dragged onto one another or a group to sit under it, onto the
+    /// head to come back out. As many rows as set in sight, the rest a
+    /// scroll away.
     pub(super) fn tasks_view(&self) -> Element<'_, Message> {
+        use crate::config::TaskSort;
         let tasks = self.tasks.as_deref().unwrap_or_default();
-        let mut column = widget::Column::new().spacing(8).push(
-            widget::Row::new()
-                .spacing(8)
-                .align_y(Alignment::Center)
-                .push(icon::from_name("checkbox-checked-symbolic").size(18))
-                .push(container(text::heading(T.section_tasks).wrapping(iced::widget::text::Wrapping::None)).width(Length::Fill).clip(true))
-                .push(text::caption(if tasks.is_empty() { String::new() } else { tasks.len().to_string() })),
-        );
+        let mut head = widget::Row::new()
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .push(icon::from_name("checkbox-checked-symbolic").size(18))
+            .push(container(text::heading(T.section_tasks).wrapping(iced::widget::text::Wrapping::None)).width(Length::Fill).clip(true))
+            .push(text::caption(if tasks.is_empty() { String::new() } else { tasks.len().to_string() }));
+        // The order, a click to the next one: named on hover.
+        if tasks.len() > 1 {
+            let (name, next) = match self.prefs.task_sort {
+                TaskSort::Due => (T.sort_due, TaskSort::Newest),
+                TaskSort::Newest => (T.sort_newest, TaskSort::Oldest),
+                TaskSort::Oldest => (T.sort_oldest, TaskSort::Name),
+                TaskSort::Name => (T.sort_a_z, TaskSort::Due),
+            };
+            head = head.push(header_tip_button("view-sort-descending-symbolic", format!("{}: {name}", T.sort_by), Some(Message::TaskSort(next))));
+        }
+        let dragging = self.task_drag.as_ref();
+        // The head: where one that sits under another is let go to come out.
+        let nested = dragging.is_some_and(|node| self.prefs.task_under.iter().any(|(child, _)| child == node));
+        let mut head = widget::mouse_area(container(head).class(drop_target(nested, nested && self.task_over == Some(None))));
+        // Heard only while one is held: else every pointer passing by would
+        // have the card built again for nothing.
+        if dragging.is_some() {
+            head = head.on_enter(Message::TaskDragOver(None)).on_exit(Message::TaskDragOut(None)).on_release(Message::TaskDrop(None));
+        }
+        let mut column = widget::Column::new().spacing(8).push(head);
         if self.tasks.is_none() {
             return column
                 .push(text::caption(T.no_calendar))
@@ -1778,36 +1800,76 @@ impl App {
                 )
                 .into();
         }
+        // What's typed: a to-do with Enter, a group with the button.
         column = column.push(
-            widget::text_input(T.add_task, self.task_input.as_str())
-                .on_input(Message::TaskInput)
-                .on_submit(|_| Message::AddTask),
+            widget::Row::new()
+                .spacing(4)
+                .align_y(Alignment::Center)
+                .push(
+                    widget::text_input(T.add_task, self.task_input.as_str())
+                        .on_input(Message::TaskInput)
+                        .on_submit(|_| Message::AddTask),
+                )
+                .push(header_tip_button("folder-new-symbolic", T.new_group, (!self.task_input.trim().is_empty()).then_some(Message::AddTaskGroup))),
         );
         if let Some(err) = &self.task_error {
             column = column.push(error_text(err));
         }
-        if tasks.is_empty() {
-            column = column.push(text::caption(T.no_tasks));
+        let lists = self.prefs.task_lists.then_some(self.prefs.task_lists_closed.as_slice());
+        let tree = tasks::tree(tasks, &self.prefs.task_groups, &self.prefs.task_under, lists);
+        if tree.is_empty() {
+            return column.push(text::caption(T.no_tasks)).into();
         }
         let today = self.now.date();
-        for task in tasks.iter().take(8) {
-            let mut label = widget::Column::new().push(text::body(task.summary.as_str()));
-            if let Some(due) = task.due {
-                let due_text = text::caption(i18n::short_date(due));
-                label = label.push(if due < today { due_text.class(theme::Text::Accent) } else { due_text });
+        // ponytail: the first `TASKS_BUILT` only, each a row built and laid
+        // out at every frame; a list that builds only the rows in sight, if
+        // someone keeps more open than that.
+        let rows = tree.iter().take(TASKS_BUILT).fold(widget::Column::new().spacing(TASK_GAP), |rows, (depth, row)| {
+            let node = row.node();
+            let dragged = dragging == Some(&node);
+            let over = dragging.is_some() && !dragged && matches!(&self.task_over, Some(Some(over)) if *over == node);
+            let line = match row {
+                tasks::Row::Task(task) => {
+                    let mut label = widget::Column::new().push(text::body(task.summary.as_str()));
+                    if let Some(due) = task.due {
+                        let due_text = text::caption(i18n::short_date(due));
+                        label = label.push(if due < today { due_text.class(theme::Text::Accent) } else { due_text });
+                    }
+                    widget::Row::new()
+                        .spacing(10)
+                        .align_y(Alignment::Center)
+                        .push(widget::checkbox(false).on_toggle({
+                            let uid = task.uid.clone();
+                            move |_| Message::CompleteTask(uid.clone())
+                        }))
+                        .push(label.width(Length::Fill))
+                }
+                tasks::Row::Group(group) => group_row(group.name.as_str(), group.closed)
+                    .push(header_tip_button("edit-delete-symbolic", T.delete, Some(Message::RemoveTaskGroup(group.id)))),
+                tasks::Row::List { name, closed, .. } => group_row(name, *closed),
+            };
+            let indent = TASK_INDENT * f32::from((*depth).min(6));
+            let mut area = widget::mouse_area(container(line).padding(iced::Padding { left: indent, ..iced::Padding::ZERO }).class(drop_target(dragged, over)))
+                .interaction(iced::mouse::Interaction::Grab);
+            if dragging.is_some() {
+                area = area
+                    .on_enter(Message::TaskDragOver(Some(node.clone())))
+                    .on_exit(Message::TaskDragOut(Some(node.clone())))
+                    .on_release(Message::TaskDrop(Some(node.clone())));
             }
-            column = column.push(
-                widget::Row::new()
-                    .spacing(10)
-                    .align_y(Alignment::Center)
-                    .push(widget::checkbox(false).on_toggle({
-                        let uid = task.uid.clone();
-                        move |_| Message::CompleteTask(uid.clone())
-                    }))
-                    .push(label.width(Length::Fill)),
-            );
+            rows.push(area.on_press(Message::TaskDrag(node)))
+        });
+        let shown = usize::from(self.prefs.tasks_shown.max(1));
+        if tree.len() <= shown {
+            return column.push(rows).into();
         }
-        column.into()
+        // More than that: as tall as the first ones are (were each on one
+        // line: a long one's second line shows a row less), the scrollbar in
+        // a gutter of its own.
+        let height: f32 = tree.iter().take(shown).map(|(_, row)| task_row_height(row)).sum::<f32>() + TASK_GAP * (shown - 1) as f32;
+        column
+            .push(widget::scrollable(rows.padding(iced::Padding { right: GUTTER, ..iced::Padding::ZERO })).height(Length::Fixed(height)))
+            .into()
     }
 
     /// The note; its "- [ ]" / "* [ ]" lines under it as boxes to tick.
@@ -2592,7 +2654,7 @@ impl App {
 
     /// Each app's volume, folded away unless opened (remembered).
     pub(super) fn mixer(&self) -> Element<'_, Message> {
-        let shown = self.openness("mixer", self.prefs.mixer_open);
+        let shown = self.openness("mixer", self.unfolded(Section::Audio, self.prefs.mixer_open));
         let head = button::custom(
             widget::Row::new()
                 .align_y(Alignment::Center)
@@ -3080,6 +3142,48 @@ fn small_button(icon_name: &'static str, tip: String, message: Message) -> Eleme
         widget::tooltip::Position::Top,
     )
     .into()
+}
+
+const TASK_GAP: f32 = 8.0;
+/// How many of the to-dos' rows are there to scroll to.
+const TASKS_BUILT: usize = 100;
+/// A step deeper in the to-dos' tree.
+const TASK_INDENT: f32 = 18.0;
+/// A group's row: as tall as its button.
+const GROUP_ROW: f32 = 28.0;
+
+/// A to-do's row on one line: the checkbox beside COSMIC's body (21 high),
+/// and its day under that (a caption, 17) if it has one.
+fn task_row_height(row: &tasks::Row) -> f32 {
+    match row {
+        tasks::Row::Group(_) | tasks::Row::List { .. } => GROUP_ROW,
+        tasks::Row::Task(task) if task.due.is_some() => 38.0,
+        tasks::Row::Task(_) => 24.0,
+    }
+}
+
+/// A group's or a list's row on the to-dos' card: folded or not, and its name.
+fn group_row(name: &str, closed: bool) -> widget::Row<'_, Message, cosmic::Theme> {
+    widget::Row::new()
+        .spacing(6)
+        .align_y(Alignment::Center)
+        .height(Length::Fixed(GROUP_ROW))
+        .push(icon::from_name(if closed { "go-next-symbolic" } else { "go-down-symbolic" }).size(16))
+        .push(container(text::heading(name).wrapping(iced::widget::text::Wrapping::None)).width(Length::Fill).clip(true))
+}
+
+/// A row of the to-dos' card while one is dragged: the one held, and the
+/// one it would go under, tinted.
+fn drop_target(held: bool, over: bool) -> cosmic::theme::Container<'static> {
+    cosmic::theme::Container::custom(move |theme| {
+        let cosmic = theme.cosmic();
+        let tint = if over { 0.3 } else if held { 0.12 } else { 0.0 };
+        widget::container::Style {
+            background: (tint > 0.0).then(|| iced::Color::from(cosmic.accent_color()).scale_alpha(tint).into()),
+            border: iced::Border { radius: cosmic.corner_radii.radius_s.into(), ..Default::default() },
+            ..Default::default()
+        }
+    })
 }
 
 /// A card's inside as far open as `shown`, 0 to 1: cut off below that much

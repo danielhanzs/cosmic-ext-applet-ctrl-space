@@ -58,7 +58,7 @@ fn every_card_has_its_settings() {
 #[test]
 fn the_pages_under_a_card_are_drawn() {
     let mut settings = settings();
-    for sub in [Sub::Appearance, Sub::Scripts, Sub::WeatherStyle, Sub::AddTiles, Sub::TileStyle, Sub::YourTiles, Sub::Scenes] {
+    for sub in [Sub::Appearance, Sub::Scripts, Sub::WeatherStyle, Sub::AddTiles, Sub::TileStyle, Sub::YourTiles, Sub::Scenes, Sub::PanelShown] {
         settings.sub = Some(sub);
         drawn(&settings, &format!("sub-{sub:?}"));
     }
@@ -85,4 +85,23 @@ fn the_search_is_drawn() {
     // Found: a card's settings have that word in them.
     _ = settings.update(Message::Search("weather".into()));
     assert!(!settings.found.is_empty());
+}
+
+/// The panel's things are put in order on its preview: one held and let go
+/// over another takes its place, and the page shows it dragged.
+#[test]
+fn the_panel_preview_puts_its_things_in_order() {
+    let mut settings = settings();
+    settings.sub = Some(Sub::PanelShown);
+    let before = settings.prefs.panel_order();
+    let pressed = crate::headless::clicks(settings.view(), SIZE, iced::mouse::Button::Left, 6.0);
+    assert!(pressed.iter().any(|m| matches!(m, Message::PanelDragStart(_))), "the preview's things are held by a press");
+    _ = settings.update(Message::PanelDragStart(0));
+    _ = settings.update(Message::PanelDragOver(3));
+    drawn(&settings, "panel-preview-dragged");
+    _ = settings.update(Message::PanelDragEnd);
+    let after = settings.prefs.panel_order();
+    assert_eq!(after[3], before[0]);
+    assert_eq!(after[0], before[1]);
+    assert_eq!(after.len(), before.len());
 }

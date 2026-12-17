@@ -268,12 +268,111 @@ impl WifiBadge {
     }
 }
 
-/// Which tiles show their icon on the panel.
+/// Which tiles show their icon on the panel: one setting for all of them,
+/// as it was before each had its own (`Prefs::tile_show`), and still what
+/// a tile with none set goes by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PanelIcons {
     None,
     Active,
     All,
+}
+
+/// When something stands on the panel: never, while there's something to
+/// it (a tile on, a camera in use), or always, faint while there isn't.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum PanelShow {
+    Never,
+    Active,
+    Always,
+}
+
+/// What stands on the panel's button, each a place in its order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum PanelItem {
+    Notifications,
+    Meeting,
+    Camera,
+    Microphone,
+    Recording,
+    Pomodoro,
+    Vpn,
+    Bluetooth,
+    Network,
+    Speed,
+    Volume,
+    /// The tiles' own icons, in the tiles' order.
+    Tiles,
+    Battery,
+    Usage,
+    Weather,
+    Clock,
+}
+
+impl PanelItem {
+    /// Which of the three groups it's of (spaced apart when asked for): what
+    /// comes and goes, the system's state, the readouts.
+    pub fn group(self, steady_tiles: bool) -> u8 {
+        use PanelItem::*;
+        match self {
+            Notifications | Meeting | Camera | Microphone | Recording | Pomodoro | Vpn | Bluetooth => 0,
+            Tiles => u8::from(steady_tiles),
+            Network | Speed | Volume | Battery => 1,
+            Usage | Weather | Clock => 2,
+        }
+    }
+
+    /// The order before any was set: what comes and goes first, then what's
+    /// always there, the clock last. The tiles' icons end the first group
+    /// while only those on show, and stand among the steady ones once one of
+    /// them is always there (`Prefs::steady_tiles`).
+    pub fn default_order(steady_tiles: bool) -> Vec<PanelItem> {
+        use PanelItem::*;
+        let mut order = vec![Notifications, Meeting, Camera, Microphone, Recording, Pomodoro, Vpn, Bluetooth, Network, Speed, Volume, Battery, Usage, Weather, Clock];
+        let before = if steady_tiles { Battery } else { Network };
+        let at = order.iter().position(|i| *i == before).unwrap_or(order.len());
+        order.insert(at, Tiles);
+        order
+    }
+
+    /// Whether it comes and goes: shown always, it has a faint look for
+    /// when there's nothing to it. The others are there or not.
+    pub fn comes_and_goes(self) -> bool {
+        use PanelItem::*;
+        matches!(self, Notifications | Meeting | Camera | Microphone | Recording | Pomodoro | Vpn | Bluetooth | Usage)
+    }
+}
+
+/// How the to-dos are ordered on their card.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum TaskSort {
+    /// The soonest due first, undated ones last.
+    #[default]
+    Due,
+    /// The last added first.
+    Newest,
+    Oldest,
+    Name,
+}
+
+/// A to-do, or a group of them: what the to-dos' tree is made of.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum TaskNode {
+    /// By its own id.
+    Task(String),
+    Group(u32),
+    /// One of the task lists, by its id: there by itself, never put anywhere.
+    List(String),
+}
+
+/// A group on the to-dos' card: Orbit's own, the task lists know none.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct TaskGroup {
+    pub id: u32,
+    pub name: String,
+    /// Folded: what's under it out of sight.
+    pub closed: bool,
 }
 
 /// How the forecast's hours show: in columns, as clock-weather-card's
@@ -453,6 +552,11 @@ pub struct Prefs {
     /// Tiles shown as only their icon, a quarter wide.
     pub small: Vec<Tile>,
     pub panel_icons: PanelIcons,
+    /// When each thing on the panel shows, where that's not as it comes
+    /// (`panel_show`); and each tile's icon (`tile_show`), the tile on the
+    /// controls' card or not.
+    pub panel_shown: Vec<(PanelItem, PanelShow)>,
+    pub panel_tiles: Vec<(Tile, PanelShow)>,
     /// The calendar's month open, or only today's line.
     pub calendar_open: bool,
     /// Each part of the popup on its own, or all on one surface.
@@ -549,9 +653,19 @@ pub struct Prefs {
     pub clock_weekday: bool,
     pub clock_seconds: bool,
     pub clock_week: bool,
-    /// The clock in the middle of the panel's button, the icons on one side
-    /// and the readouts on the other, the shorter side padded.
-    pub clock_middle: bool,
+    /// The panel's icons in the order set (see `panel_order`); empty: the default.
+    pub panel_order: Vec<PanelItem>,
+    pub task_sort: TaskSort,
+    /// As many rows the to-dos' card shows; the rest a scroll away.
+    pub tasks_shown: u8,
+    pub task_groups: Vec<TaskGroup>,
+    /// The to-dos' tree: what is under what, each (child, parent). Kept
+    /// here, not in the task lists: the same for every kind of list.
+    pub task_under: Vec<(TaskNode, TaskNode)>,
+    /// The task lists (Google's, Nextcloud's…) each a group of its own
+    /// to-dos; and the ones folded, by their ids.
+    pub task_lists: bool,
+    pub task_lists_closed: Vec<String>,
     /// On the panel: the network's speed down and up.
     pub net_panel: bool,
     /// On the panel: the time the battery has left, beside its icon.
@@ -745,6 +859,8 @@ impl Default for Prefs {
             clock: true,
             small: Vec::new(),
             panel_icons: PanelIcons::Active,
+            panel_shown: Vec::new(),
+            panel_tiles: Vec::new(),
             calendar_open: false,
             islands: false,
             spacing: Spacing::Medium,
@@ -796,7 +912,13 @@ impl Default for Prefs {
             clock_weekday: false,
             clock_seconds: false,
             clock_week: false,
-            clock_middle: false,
+            panel_order: Vec::new(),
+            task_sort: TaskSort::Due,
+            tasks_shown: 8,
+            task_groups: Vec::new(),
+            task_under: Vec::new(),
+            task_lists: true,
+            task_lists_closed: Vec::new(),
             net_panel: false,
             battery_time_panel: false,
             clock_zone: None,
@@ -1005,6 +1127,101 @@ impl Prefs {
             None if self.layout == Layout::Fullscreen => 2,
             None => 1,
         }
+    }
+
+    /// The panel's icons in order: the one set, each once, with any it lacks
+    /// (new since it was saved) where the default has it, after its neighbour.
+    pub fn panel_order(&self) -> Vec<PanelItem> {
+        let default = PanelItem::default_order(self.steady_tiles());
+        let mut order: Vec<PanelItem> = Vec::with_capacity(default.len());
+        for item in &self.panel_order {
+            if !order.contains(item) {
+                order.push(*item);
+            }
+        }
+        for (i, item) in default.iter().enumerate() {
+            if !order.contains(item) {
+                let after = default[..i].iter().rev().find_map(|before| order.iter().position(|o| o == before));
+                order.insert(after.map_or(0, |at| at + 1), *item);
+            }
+        }
+        order
+    }
+
+    /// The switch some of the panel's things had before `panel_shown`, and
+    /// still have on their cards' pages: off is never.
+    fn panel_switch(&mut self, item: PanelItem) -> Option<&mut bool> {
+        match item {
+            PanelItem::Meeting => Some(&mut self.meeting_panel),
+            PanelItem::Pomodoro => Some(&mut self.pomodoro_panel),
+            PanelItem::Speed => Some(&mut self.net_panel),
+            PanelItem::Usage => Some(&mut self.usage_panel),
+            PanelItem::Weather => Some(&mut self.weather_panel),
+            PanelItem::Clock => Some(&mut self.clock),
+            _ => None,
+        }
+    }
+
+    /// When one of the panel's things shows. (The tiles' icons: each by `tile_show`.)
+    pub fn panel_show(&self, item: PanelItem) -> PanelShow {
+        let on = match item {
+            PanelItem::Meeting => self.meeting_panel,
+            PanelItem::Pomodoro => self.pomodoro_panel,
+            PanelItem::Speed => self.net_panel,
+            PanelItem::Usage => self.usage_panel,
+            PanelItem::Weather => self.weather_panel,
+            PanelItem::Clock => self.clock,
+            _ => true,
+        };
+        let set = self.panel_shown.iter().find(|(i, _)| *i == item).map(|(_, show)| *show);
+        if on { set.unwrap_or(PanelShow::Active) } else { PanelShow::Never }
+    }
+
+    pub fn set_panel_show(&mut self, item: PanelItem, show: PanelShow) {
+        self.panel_shown.retain(|(i, _)| *i != item);
+        match self.panel_switch(item) {
+            Some(on) => {
+                *on = show != PanelShow::Never;
+                if show == PanelShow::Always {
+                    self.panel_shown.push((item, show));
+                }
+            }
+            None if show != PanelShow::Active => self.panel_shown.push((item, show)),
+            None => {}
+        }
+    }
+
+    /// When a tile's icon shows on the panel: as set for it, or, with none
+    /// set, as the one setting for all had it (the controls' card's tiles
+    /// only; a tile that only does something, never on, shows always or never).
+    pub fn tile_show(&self, tile: Tile) -> PanelShow {
+        if let Some((_, show)) = self.panel_tiles.iter().find(|(t, _)| *t == tile) {
+            return *show;
+        }
+        match self.panel_icons {
+            _ if !self.tiles.contains(&tile) => PanelShow::Never,
+            PanelIcons::Active if !tile.is_shortcut() => PanelShow::Active,
+            PanelIcons::All if !tile.is_shortcut() => PanelShow::Always,
+            _ => PanelShow::Never,
+        }
+    }
+
+    pub fn set_tile_show(&mut self, tile: Tile, show: PanelShow) {
+        self.panel_tiles.retain(|(t, _)| *t != tile);
+        self.panel_tiles.push((tile, show));
+    }
+
+    /// The tiles that may have their icon on the panel, in its order: the
+    /// controls' card's as they stand there, then the others set to.
+    pub fn panel_tiles(&self) -> Vec<Tile> {
+        let others = self.panel_tiles.iter().map(|(t, _)| *t).filter(|t| !self.tiles.contains(t));
+        self.tiles.iter().copied().chain(others).filter(|t| !t.has_status_icon() && self.tile_show(*t) != PanelShow::Never).collect()
+    }
+
+    /// Whether one of the tiles' icons is always on the panel: they stand
+    /// among the steady ones then.
+    pub fn steady_tiles(&self) -> bool {
+        self.panel_tiles().iter().any(|t| self.tile_show(*t) == PanelShow::Always)
     }
 
     /// Configured item-slots per row for `col` (1..=5; 2 = normal 380px width).
@@ -1947,6 +2164,68 @@ fn watch(names: &'static [&'static str]) -> impl futures::Stream<Item = ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn panel_order_keeps_what_is_set_and_fills_in_the_rest() {
+        use PanelItem::*;
+        let mut prefs = Prefs::default();
+        // None set: the default, the tiles' icons before the network's.
+        let default = prefs.panel_order();
+        assert_eq!(default, PanelItem::default_order(false));
+        assert_eq!(default.len(), 16);
+        assert_eq!(default.iter().position(|i| *i == Tiles).map(|at| default[at + 1]), Some(Network));
+        prefs.panel_icons = PanelIcons::All;
+        let all = prefs.panel_order();
+        assert_eq!(all.iter().position(|i| *i == Tiles).map(|at| all[at + 1]), Some(Battery));
+        // One set, with a double and most missing: the set ones keep their
+        // order, each of the rest goes after what the default has before it.
+        prefs.panel_order = vec![Clock, Volume, Clock];
+        let order = prefs.panel_order();
+        assert_eq!(order.len(), 16);
+        assert_eq!(order.iter().filter(|i| **i == Clock).count(), 1);
+        assert!(order.iter().position(|i| *i == Clock) < order.iter().position(|i| *i == Volume));
+        assert_eq!(order.iter().position(|i| *i == Volume).map(|at| order[at + 1]), Some(Tiles));
+        assert_eq!(order[0], Notifications);
+    }
+
+    #[test]
+    fn each_thing_on_the_panel_shows_as_set() {
+        use PanelItem::*;
+        use PanelShow::*;
+        let mut prefs = Prefs::default();
+        // As they come: the ones with a switch by it, the others while active.
+        assert_eq!((prefs.panel_show(Bluetooth), prefs.panel_show(Speed), prefs.panel_show(Meeting)), (Active, Never, Active));
+        // A switch flipped elsewhere (the weather's page) is the same setting.
+        prefs.weather_panel = true;
+        assert_eq!(prefs.panel_show(Weather), Active);
+        // Set: always keeps its switch on, never turns it off, and back.
+        prefs.set_panel_show(Speed, Always);
+        assert!(prefs.net_panel && prefs.panel_show(Speed) == Always);
+        prefs.set_panel_show(Speed, Never);
+        assert!(!prefs.net_panel && prefs.panel_shown.is_empty());
+        prefs.set_panel_show(Bluetooth, Never);
+        assert_eq!(prefs.panel_show(Bluetooth), Never);
+        prefs.set_panel_show(Bluetooth, Active);
+        assert!(prefs.panel_shown.is_empty());
+        // The tiles: the card's as the one setting for all had them, a
+        // shortcut (never on) not at all; the rest never.
+        prefs.tiles = vec![Tile::Dnd, Tile::Screenshot, Tile::Wifi];
+        assert_eq!((prefs.tile_show(Tile::Dnd), prefs.tile_show(Tile::Screenshot), prefs.tile_show(Tile::Dark)), (Active, Never, Never));
+        assert!(!prefs.steady_tiles());
+        prefs.panel_icons = PanelIcons::All;
+        assert_eq!((prefs.tile_show(Tile::Dnd), prefs.tile_show(Tile::Screenshot)), (Always, Never));
+        prefs.panel_icons = PanelIcons::None;
+        assert_eq!(prefs.tile_show(Tile::Dnd), Never);
+        // Each its own: one not on the card too, after the card's; one with
+        // a status icon of its own (Wi-Fi) never as a tile.
+        prefs.set_tile_show(Tile::Dark, Always);
+        prefs.set_tile_show(Tile::Screenshot, Always);
+        prefs.set_tile_show(Tile::Wifi, Always);
+        assert_eq!(prefs.panel_tiles(), vec![Tile::Screenshot, Tile::Dark]);
+        assert!(prefs.steady_tiles());
+        prefs.set_tile_show(Tile::Dark, Never);
+        assert_eq!(prefs.panel_tiles(), vec![Tile::Screenshot]);
+    }
 
     #[test]
     fn parts_find_their_column() {

@@ -179,15 +179,29 @@ pub(crate) async fn open_all(
     kind: &str,
     method: &str,
 ) -> zbus::Result<Vec<(String, OwnedObjectPath)>> {
-    Ok(open_marked(conn, kind, method).await?.into_iter().map(|(source, _)| source).collect())
+    Ok(open_marked(conn, kind, method).await?.into_iter().map(|(source, ..)| source).collect())
 }
 
-/// As `open_all`, each with whether it's a calendar of holidays.
+/// As `open_all`, each with its own id and the name it shows under.
+pub(crate) async fn open_named(
+    conn: &zbus::Connection,
+    kind: &str,
+    method: &str,
+) -> zbus::Result<Vec<((String, OwnedObjectPath), String, String)>> {
+    Ok(open_marked(conn, kind, method).await?.into_iter().map(|(source, _, uid, name)| (source, uid, name)).collect())
+}
+
+/// As long a name as a source is shown under: its server may send any
+/// length, and each of its to-dos carries the name.
+const NAME_MAX: usize = 128;
+
+/// As `open_all`, each with whether it's a calendar of holidays, its own
+/// id and its name.
 async fn open_marked(
     conn: &zbus::Connection,
     kind: &str,
     method: &str,
-) -> zbus::Result<Vec<((String, OwnedObjectPath), bool)>> {
+) -> zbus::Result<Vec<((String, OwnedObjectPath), bool, String, String)>> {
     let objects = zbus::fdo::ObjectManagerProxy::builder(conn)
         .destination(SOURCES)
         .path("/org/gnome/evolution/dataserver/SourceManager")
@@ -213,14 +227,14 @@ async fn open_marked(
         }
         match open(conn, &uid, method).await {
             // The user's accounts before the computer's own lists.
-            Ok(source) => opened.push((uid.starts_with("system-"), uid, source, is_holidays(&data))),
+            Ok(source) => opened.push((uid.starts_with("system-"), uid, source, is_holidays(&data), describe(&data).0.chars().take(NAME_MAX).collect())),
             Err(err) => tracing::warn!("{kind} {uid}: {err}"),
         }
     }
     // A fixed order (where new events go shouldn't change from run to run):
     // the user's accounts before the computer's own lists.
     opened.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
-    Ok(opened.into_iter().map(|(_, _, source, holidays)| (source, holidays)).collect())
+    Ok(opened.into_iter().map(|(_, uid, source, holidays, name)| (source, holidays, uid, name)).collect())
 }
 
 /// Adds an iCalendar object to the first shown source of `kind` that takes
@@ -310,7 +324,7 @@ async fn read(first: civil::Date, days: i8) -> zbus::Result<HashMap<civil::Date,
                 utc(start.saturating_add(jiff::Span::new().days(1)).saturating_sub(jiff::Span::new().seconds(1))),
             );
             let mut events = Vec::new();
-            for ((bus, path), holidays) in calendars {
+            for ((bus, path), holidays, ..) in calendars {
                 let reply = conn
                     .call_method(
                         Some(bus.as_str()),
