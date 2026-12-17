@@ -1,0 +1,76 @@
+# Changelog
+
+## 2.4.0 — 2026-12-17
+
+### Panel
+
+- **Every panel icon is set on its own.** Each indicator (notifications, next
+  meeting, camera, microphone, screen recording, pomodoro, VPN, Bluetooth, AI
+  usage) has three states: *Off*, *When active*, or *Always shown*. Network,
+  network speed, volume, battery, weather and the clock are simply on or off.
+- **Tile icons are set one by one too**, replacing the single
+  None / Active / All setting. A tile's icon can stand on the panel even when
+  the tile is not on the controls card. Tiles you have not touched keep
+  following the old setting, so nothing changes by itself after the update.
+- **Always shown, faint while idle.** An icon set to always show keeps its
+  place and dims while there is nothing to it, so the panel no longer shifts
+  as icons come and go.
+- **Order the icons by dragging them on the preview.** The panel preview in
+  the settings is now the place to reorder: drag an icon to where it should
+  stand. A *Default* button brings back Orbit's own order. This replaces the
+  deprecated "clock in the middle" option.
+- **Right-click an icon to open only its card or page.** Bluetooth, sound,
+  calendar, weather, AI usage, the pomodoro and so on open alone under the
+  icon, and close on a click outside. A left click still opens the whole
+  popup; scrolling and middle click still change and mute the volume.
+- **Right-click runs action tiles.** On a screenshot, workspaces, color picker
+  or OCR icon, a right click does the thing at once.
+- **AI usage on the panel without its card.** Set to *Always shown*, the meter
+  is read and shown even if the card is not in use.
+- The pomodoro on the panel now shows its icon beside the time left.
+- If everything is turned off, Orbit's own icon stays, so there is still a
+  button to open the popup with.
+
+### Tasks
+
+- **Groups and a tree.** Make groups, drag to-dos into them and under each
+  other, and fold a group with a click.
+- **Task lists as groups.** With more than one task list (Google, Nextcloud
+  and others through Evolution Data Server), each list shows as a group by
+  itself. Ticking a to-do off still writes back to its account.
+- **Scrolls after a set number of rows.** The card keeps a fixed height and
+  scrolls past the number of rows you choose (3 to 30, 8 by default).
+- **Sorting.** By due date, newest, oldest or name, with a default you set.
+
+### Settings
+
+- The Panel page is shorter: the preview, one row leading to *Show on the
+  panel* (its own page, with the preview on top), then the clock, icon spacing
+  and grouping, alerts and the keyboard shortcut.
+- The Tasks card has its own page: rows shown, default sort, lists as groups.
+- New settings are found by the settings search.
+
+### Fixes
+
+- The fullscreen layout no longer runs into a top panel when a dock is
+  present as well.
+- A right-click popup no longer leaves cards unfolded in the full popup
+  afterwards.
+- A right click on an icon is ignored while a Wi-Fi password is being asked
+  for.
+- A task list's name from a remote account is capped in length.
+- Hovering the tasks card no longer redraws it needlessly.
+
+### Other
+
+- All new strings are translated in all 76 languages.
+- Website: a "New in 2.4" section with four clips.
+- Dependencies: libcosmic and iced at `7990803`, tokio 1.54.2.
+
+### Notes
+
+- In a right-click popup, the keyboard (Esc, text fields) responds after a
+  click inside it.
+- Icons of tiles that are not on the controls card refresh some of their
+  state (DNS, Game Mode, keyboard backlight) when the popup opens.
+- User-made tiles and scenes do not run on a right click.
