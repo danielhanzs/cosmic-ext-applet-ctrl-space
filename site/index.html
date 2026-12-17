@@ -63,7 +63,10 @@
     "System monitor, Git projects, Uptime, Backups, Tailscale, Docker and AI assistant usage",
     "Offline Recent files card for recent documents, downloads and screenshots",
     "Unified Profiles page with built-in starter layouts and saved Popup/Desktop profiles",
-    "Desktop widget stacks with named profiles, custom tiles and script cards"
+    "Desktop widget stacks with named profiles, custom tiles and script cards",
+    "Each panel icon set on its own (off, when active, always) and put in order by dragging",
+    "Right-click a panel icon to open only its card or page",
+    "To-dos in groups and as a tree, with your task lists as groups"
   ]
 }
 </script>
@@ -182,6 +185,13 @@
   .demo-card figcaption { margin-top: 12px; text-align: left; }
   .demo-card figcaption strong { display: block; color: var(--text); font-size: 15px; }
   .demo-card figcaption span { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
+  /* What's new: wider than a card's clip (a settings page is to be read),
+     two side by side where there's room. */
+  .new-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 20px; align-items: start; }
+  .new-grid .demo-card { margin: 0; }
+  .new-grid .demo-card.narrow img { max-width: 372px; margin: 0 auto; }
+  .new-list { margin: 14px 0 0; padding-left: 18px; color: var(--muted); font-size: 14px; text-align: left; }
+  .new-list li { margin: 4px 0; }
 
   section { padding: 56px 0; }
   h2 { font-size: clamp(26px, 3.4vw, 34px); margin: 0 0 8px; letter-spacing: -.01em; }
@@ -277,6 +287,7 @@
 <nav>
   <div class="wrap">
     <a class="brand" href="#top"><img src="icon.svg" width="28" height="28" alt="">Orbit</a>
+    <a class="link optional" href="#new">New</a>
     <a class="link optional" href="#demos">Cards</a>
     <a class="link optional" href="#features">Features</a>
     <a class="link" href="#install">Install</a>
@@ -349,6 +360,36 @@
       <button class="next" type="button" aria-label="Next screenshot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
     </div>
   </header>
+
+  <section id="new">
+    <div class="wrap">
+      <h2>New in 2.4</h2>
+      <p class="sub">The panel is yours icon by icon, each icon opens its own popup, and to-dos grow into a tree.</p>
+      <div class="new-grid">
+        <figure class="demo-card reveal">
+          <img src="demos/new-panel-settings.webp" width="754" height="594" alt="Orbit's panel settings: the clock dragged to the front on the panel's preview, then notifications and the camera turned off and the microphone set to always show" loading="lazy">
+          <figcaption><strong>Every panel icon, set on its own</strong><span>Off, when active, or always there: for each indicator and each tile's icon, whether or not its card is in use. Drag them into order right on the preview.</span></figcaption>
+        </figure>
+        <figure class="demo-card reveal">
+          <img src="demos/new-icon-popup.webp" width="760" height="597" alt="A right click on the headphones, the volume, the AI usage and the pomodoro icon on the panel, each opening only its own page or card under it" loading="lazy">
+          <figcaption><strong>Right-click an icon for just its card</strong><span>Bluetooth, sound, AI usage, the pomodoro: the one thing you came for, closed by a click outside. On a screenshot, color picker or OCR icon, a right click does it at once.</span></figcaption>
+        </figure>
+        <figure class="demo-card narrow reveal">
+          <img src="demos/new-tasks-tree.webp" width="372" height="413" alt="The tasks card: a group made, to-dos dragged into it and under each other, a second group, and a group folded" loading="lazy">
+          <figcaption><strong>To-dos as a tree</strong><span>Make groups, drag to-dos into them and under each other, fold what's done for now. Your Google and Nextcloud task lists show as groups by themselves.</span></figcaption>
+        </figure>
+        <figure class="demo-card reveal">
+          <img src="demos/new-panel-always.webp" width="760" height="48" alt="The panel's icons as they come and go, then with the camera, microphone, pomodoro and a few tiles set to always be there, faint while idle" loading="lazy">
+          <figcaption><strong>Always there, faint while idle</strong><span>An icon set to always show keeps its place and dims while there's nothing to it, so the panel stops jumping around.</span></figcaption>
+          <ul class="new-list">
+            <li>The tasks card scrolls after as many rows as you set, sorted by due date, newest, oldest or name.</li>
+            <li>The fullscreen layout keeps clear of a top panel when a dock is there too.</li>
+            <li>All of it in 76 languages.</li>
+          </ul>
+        </figure>
+      </div>
+    </div>
+  </section>
 
 <!-- DEMOS:START -->
   <section id="demos">

@@ -63,6 +63,7 @@
       <li>Offline Recent files card for recently used documents, downloads and screenshots from your user folders</li>
       <li>Unified Profiles page with built-in starter layouts (Minimal, Everyday, Focus, Dashboard) and saved Popup/Desktop profiles, plus a card-first Settings window with categorized card pickers</li>
       <li>Desktop widget stacks with drag-and-drop Layout Editor, named profiles and extended automatic Scenes</li>
+      <li>Each panel icon and tile icon set on its own (off, when active, always) and ordered by dragging; a right click on an icon opens only its card; to-dos in groups and as a tree</li>
       <li>In 76 languages, with dates in the region's format</li>
     </ul>
   </description>
