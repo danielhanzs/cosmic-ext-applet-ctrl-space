@@ -70,19 +70,19 @@
   <screenshots>
     <screenshot type="default">
       <caption>Quick tiles, sliders, the calendar and the weather with air quality, in one popup</caption>
-      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-orbit/v2.3.0/data/screenshots/dropdown.png</image>
+      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-orbit/v2.4.0/data/screenshots/dropdown.png</image>
     </screenshot>
     <screenshot>
       <caption>Three columns: calendar, weather, clocks, tasks, a note, system and AI usage</caption>
-      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-orbit/v2.3.0/data/screenshots/columns.png</image>
+      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-orbit/v2.4.0/data/screenshots/columns.png</image>
     </screenshot>
     <screenshot>
       <caption>As separate islands, with medium-contrast tiles, the AI usage and world clocks</caption>
-      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-orbit/v2.3.0/data/screenshots/islands.png</image>
+      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-orbit/v2.4.0/data/screenshots/islands.png</image>
     </screenshot>
     <screenshot>
       <caption>The settings window: how the popup opens and how its cards come in</caption>
-      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-orbit/v2.3.0/data/screenshots/settings.png</image>
+      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-orbit/v2.4.0/data/screenshots/settings.png</image>
     </screenshot>
   </screenshots>
   <launchable type="desktop-id">io.github.danielhanzs.CosmicExtAppletOrbit.desktop</launchable>
@@ -127,6 +127,11 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.4.0" date="2026-12-17">
+      <description>
+        <p>Each panel icon and tile icon set on its own (off, when active, always) and ordered by dragging on the preview; a right click on a panel icon opens only its card or page, or runs a screenshot, color picker or OCR tile; to-dos in groups and as a tree, with task lists as groups; a scrollable, sortable tasks card; the fullscreen layout keeps clear of a top panel with a dock.</p>
+      </description>
+    </release>
     <release version="2.3.0" date="2026-12-14">
       <description>
         <p>Fullscreen now runs on a direct GPU layer-shell surface with immediate Super-key typing and panel-monitor targeting, audio adds 150% overamplification synced with COSMIC Settings, and search supports left/right and 2D grid arrow navigation.</p>
