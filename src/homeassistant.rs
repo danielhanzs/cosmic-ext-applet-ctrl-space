@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::i18n::T;
 
-/// One Home Assistant entity displayed in Orbit.
+/// One Home Assistant entity displayed in Ctrl Space.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entity {
     pub entity_id: String,
@@ -174,7 +174,7 @@ pub async fn fetch_states(base_url: String, token: String, wanted_ids: Vec<Strin
 
 /// The service that switches an entity: a scene or a script is only ever
 /// turned on; anything else is toggled by its card's switch, and turned on
-/// by a scene of Orbit's (`on`), which sets things and so may come twice.
+/// by a scene of Ctrl Space's (`on`), which sets things and so may come twice.
 fn service(entity_id: &str, on: bool) -> (&str, &'static str) {
     let domain = entity_id.split('.').next().unwrap_or("homeassistant");
     (domain, if on || matches!(domain, "scene" | "script") { "turn_on" } else { "toggle" })

@@ -318,7 +318,7 @@ pub fn changes() -> Subscription<()> {
                 // "kliens") would have every read set off the next.
                 let mut command = crate::host::command("env");
                 command.args(["LC_ALL=C", "pactl", "subscribe"]).stdout(std::process::Stdio::piped()).kill_on_drop(true);
-                // Ended with Orbit, however it ends: killed, it never drops the
+                // Ended with Ctrl Space, however it ends: killed, it never drops the
                 // child, which then lived on, each one a client of the sound
                 // server, until it took no more (in a sandbox, --watch-bus).
                 // SAFETY: prctl is async-signal-safe, all a pre_exec may call.

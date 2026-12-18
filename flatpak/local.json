@@ -1,5 +1,5 @@
 {
-  "id": "io.github.danielhanzs.CosmicExtAppletOrbit",
+  "id": "io.github.danielhanzs.CosmicExtAppletCtrlSpace",
   "runtime": "org.freedesktop.Platform",
   "runtime-version": "25.08",
   "base": "com.system76.Cosmic.BaseApp",
@@ -8,7 +8,7 @@
   "sdk-extensions": [
     "org.freedesktop.Sdk.Extension.rust-stable"
   ],
-  "command": "cosmic-ext-applet-orbit",
+  "command": "cosmic-ext-applet-ctrl-space",
   "finish-args": [
     "--share=ipc",
     "--socket=wayland",
@@ -35,7 +35,7 @@
   "build-options": {
     "append-path": "/usr/lib/sdk/rust-stable/bin",
     "env": {
-      "CARGO_HOME": "/run/build/cosmic-ext-applet-orbit/cargo"
+      "CARGO_HOME": "/run/build/cosmic-ext-applet-ctrl-space/cargo"
     },
     "build-args": [
       "--share=network"
@@ -43,7 +43,7 @@
   },
   "modules": [
     {
-      "name": "cosmic-ext-applet-orbit",
+      "name": "cosmic-ext-applet-ctrl-space",
       "buildsystem": "simple",
       "build-commands": [
         "./install.sh /app"

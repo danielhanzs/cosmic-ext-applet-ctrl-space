@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! `cosmic-ext-applet-orbit --check`: what Orbit finds on this system, one
+//! `cosmic-ext-applet-ctrl-space --check`: what Ctrl Space finds on this system, one
 //! line a service, for when a tile or card doesn't show and why isn't clear.
 //! Idea from cosmic-control-center-applet.
 
@@ -20,8 +20,8 @@ fn shown<T, E: std::fmt::Display>(result: Result<T, E>, what: impl FnOnce(T) -> 
 pub fn run() {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime");
     runtime.block_on(async {
-        println!("Orbit {}{}", env!("CARGO_PKG_VERSION"), if crate::host::in_flatpak() { " (Flatpak)" } else { "" });
-        // The clock as COSMIC's Date & Time settings have it, which Orbit follows.
+        println!("Ctrl Space {}{}", env!("CARGO_PKG_VERSION"), if crate::host::in_flatpak() { " (Flatpak)" } else { "" });
+        // The clock as COSMIC's Date & Time settings have it, which Ctrl Space follows.
         let (military, first) = crate::config::cosmic_clock();
         crate::i18n::set_hours(military);
         let hours = match military {

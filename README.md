@@ -1,8 +1,8 @@
 <div align="center">
-  <img src="data/icons/scalable/apps/io.github.danielhanzs.CosmicExtAppletOrbit.svg" width="96" alt="">
-  <h1>Orbit</h1>
+  <img src="data/icons/scalable/apps/io.github.danielhanzs.CosmicExtAppletCtrlSpace.svg" width="96" alt="">
+  <h1>Ctrl Space</h1>
   <p>
-    <a href="https://orbit.dhanzs.dev/">Website</a> ·
+    <a href="https://ctrlspace.dhanzs.dev/">Website</a> ·
     <a href="#install">Install</a> ·
     <a href="#whats-in-it">What's in it</a> ·
     <a href="ROADMAP.md">Roadmap</a> ·
@@ -16,9 +16,13 @@
   </p>
 </div>
 
-Orbit is a quick settings and control center applet for the COSMIC™ desktop.
+Ctrl Space is a quick settings and control center applet for the COSMIC™ desktop.
 It puts quick toggles, sliders, your calendar, the weather, notifications and
 what's playing in one popup on your panel. It follows your COSMIC theme.
+Press **Ctrl+Space** anywhere to open it.
+
+Ctrl Space was called **Orbit** up to version 2.4. Updating keeps your
+settings and its place on the panel.
 
 This is an unofficial community project. It isn't made or endorsed by System76.
 
@@ -28,32 +32,32 @@ This is an unofficial community project. It isn't made or endorsed by System76.
 <table>
 <tr>
 <td align="center">
-<img src="data/screenshots/dropdown.png" height="360" alt="Orbit's popup: a greeting, tiles and sliders, the calendar in December's snow, and the weather with air quality and the time to sunset">
+<img src="data/screenshots/dropdown.png" height="360" alt="Ctrl Space's popup: a greeting, tiles and sliders, the calendar in December's snow, and the weather with air quality and the time to sunset">
 <br><sub>The popup</sub>
 </td>
 <td align="center">
-<img src="data/screenshots/islands.png" height="360" alt="Orbit's cards as separate islands: quick settings, the calendar, the AI usage, world clocks, timers and alarms">
+<img src="data/screenshots/islands.png" height="360" alt="Ctrl Space's cards as separate islands: quick settings, the calendar, the AI usage, world clocks, timers and alarms">
 <br><sub>Cards as separate islands</sub>
 </td>
 </tr>
 <tr>
 <td align="center">
-<img src="data/screenshots/settings.png" height="320" alt="Orbit's Popup settings: columns, islands, live drag-and-drop card layout preview and categorized card picker">
+<img src="data/screenshots/settings.png" height="320" alt="Ctrl Space's Popup settings: columns, islands, live drag-and-drop card layout preview and categorized card picker">
 <br><sub>Popup settings &amp; card picker</sub>
 </td>
 <td align="center">
-<img src="data/screenshots/desktop-settings.png" height="320" alt="Orbit's Desktop settings: interactive layout editor, Background/Top/Overlay layers, spacing and categorized card pinning">
+<img src="data/screenshots/desktop-settings.png" height="320" alt="Ctrl Space's Desktop settings: interactive layout editor, Background/Top/Overlay layers, spacing and categorized card pinning">
 <br><sub>Desktop widget stacks</sub>
 </td>
 </tr>
 <tr>
 <td align="center" colspan="2">
-<img src="data/screenshots/profiles-settings.png" height="320" alt="Orbit's Profiles page: built-in Minimal, Everyday, Focus and Dashboard starter layouts plus saved Popup and Desktop profiles">
+<img src="data/screenshots/profiles-settings.png" height="320" alt="Ctrl Space's Profiles page: built-in Minimal, Everyday, Focus and Dashboard starter layouts plus saved Popup and Desktop profiles">
 <br><sub>Starter layouts &amp; saved profiles</sub>
 </td>
 </tr>
 </table>
-<img src="data/screenshots/columns.png" width="760" alt="Orbit in three columns: the calendar, the weather, clocks with timers and alarms, tasks, a note, the system card with temperatures, GPU and disk, and AI usage">
+<img src="data/screenshots/columns.png" width="760" alt="Ctrl Space in three columns: the calendar, the weather, clocks with timers and alarms, tasks, a note, the system card with temperatures, GPU and disk, and AI usage">
 <br><sub>Three columns of cards</sub>
 </div>
 
@@ -140,7 +144,7 @@ Each card on its own, doing what a click on it does.
 
 ## Install
 
-**1. Get it.** Open the **COSMIC Store**, search for **Orbit** and click
+**1. Get it.** Open the **COSMIC Store**, search for **Ctrl Space** and click
 **Install**. It's listed under **Applets**.
 
 <details>
@@ -157,24 +161,24 @@ sudo apt install build-essential pkg-config libxkbcommon-dev libwayland-dev \
 Then run:
 
 ```sh
-git clone https://github.com/danielhanzs/cosmic-ext-applet-orbit.git
-cd cosmic-ext-applet-orbit
+git clone https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space.git
+cd cosmic-ext-applet-ctrl-space
 ./install.sh            # installs into ~/.local
 ```
 
-If Orbit isn't in the applet list yet, log out and back in.
+If Ctrl Space isn't in the applet list yet, log out and back in.
 
 **Updating:** run `git pull` and `./install.sh` again, then log out and back in.
 
-**Uninstalling:** remove Orbit from the panel, then run:
+**Uninstalling:** remove Ctrl Space from the panel, then run:
 
 ```sh
-rm ~/.local/bin/cosmic-ext-applet-orbit \
-   ~/.local/share/applications/io.github.danielhanzs.CosmicExtAppletOrbit.desktop \
-   ~/.local/share/icons/hicolor/scalable/apps/io.github.danielhanzs.CosmicExtAppletOrbit*.svg
-rm -r ~/.config/cosmic/io.github.danielhanzs.CosmicExtAppletOrbit \
-      ~/.config/io.github.danielhanzs.CosmicExtAppletOrbit \
-      ~/.cache/io.github.danielhanzs.CosmicExtAppletOrbit
+rm ~/.local/bin/cosmic-ext-applet-ctrl-space \
+   ~/.local/share/applications/io.github.danielhanzs.CosmicExtAppletCtrlSpace.desktop \
+   ~/.local/share/icons/hicolor/scalable/apps/io.github.danielhanzs.CosmicExtAppletCtrlSpace*.svg
+rm -r ~/.config/cosmic/io.github.danielhanzs.CosmicExtAppletCtrlSpace \
+      ~/.config/io.github.danielhanzs.CosmicExtAppletCtrlSpace \
+      ~/.cache/io.github.danielhanzs.CosmicExtAppletCtrlSpace
 ```
 
 To build a Flatpak yourself, see [docs/development.md](docs/development.md#flatpak).
@@ -182,9 +186,9 @@ To build a Flatpak yourself, see [docs/development.md](docs/development.md#flatp
 </details>
 
 **2. Add it to the panel:** **COSMIC Settings → Desktop → Panel → Applets →
-Add applet → Orbit**.
+Add applet → Ctrl Space**.
 
-Orbit needs COSMIC 1.11 or newer. A few parts need extra packages:
+Ctrl Space needs COSMIC 1.11 or newer. A few parts need extra packages:
 
 <details>
 <summary><b>Optional packages</b></summary>
@@ -231,7 +235,7 @@ or when an app starts.
 **Sliders:** volume, screen brightness, external monitor brightness and
 keyboard backlight. The mouse wheel moves them too.
 
-**Mouse and keyboard:** scroll over Orbit's panel button to change the
+**Mouse and keyboard:** scroll over Ctrl Space's panel button to change the
 volume, middle-click it to mute. Right-click one of its icons to open that
 icon's own card or page by it (the weather, the calendar, Bluetooth…); the
 icons' order is yours to set, by dragging them in the settings. Scroll over
@@ -242,9 +246,16 @@ typing anywhere in the popup to search **open windows**, **installed
 applications** (like a Start Menu / launcher), tiles, cards or settings, run
 quick commands (`timer 10 tea`, `alarm 7:30`, `todo ...`, `note ...`, `ssh ...`,
 `docker restart ...`, `habit ...`), or work out sums, unit conversions
-("5 km mi") and time zones. To open Orbit from the keyboard, add a custom
-shortcut in COSMIC Settings that runs `cosmic-ext-applet-orbit --toggle`
-(Flatpak: `flatpak run io.github.danielhanzs.CosmicExtAppletOrbit --toggle`).
+("5 km mi") and time zones.
+
+**Ctrl+Space** opens and closes the popup from any app. It is set up when Ctrl
+Space first starts, in COSMIC's custom shortcuts; what the keys did before
+(an input method switch, say) is kept and comes back if you turn it off in
+Ctrl Space's settings (**Panel → Keyboard shortcut**). Ctrl+Space then no
+longer reaches other apps, such as an editor's completion. For other keys,
+add a custom shortcut in COSMIC Settings that runs
+`cosmic-ext-applet-ctrl-space --toggle` (Flatpak:
+`flatpak run io.github.danielhanzs.CosmicExtAppletCtrlSpace --toggle`).
 
 **Cards:**
 
@@ -274,7 +285,7 @@ shortcut in COSMIC Settings that runs `cosmic-ext-applet-orbit --toggle`
   **Habits** (daily checkable routines with streaks and 7-day history),
   **Note** (with checklists) and **Clocks** (with alarms and named timers)
 - **Home Assistant** over local LAN: lights, switches, scenes and sensors,
-  also triggerable from Orbit scenes
+  also triggerable from Ctrl Space scenes
 - **Script cards**: cards drawn from what your own commands print
 - **Git projects**, **Uptime & ping**, **Backups & snapshots** (Timeshift,
   Snapper, systemd timers), **Tailscale**, **Docker**, **Services**, **SSH**,
@@ -291,19 +302,19 @@ out and Account settings, and the power button Suspend, Restart and Shut down.
 
 **Desktop widgets:** Pin any built-in or script card directly onto your COSMIC
 desktop under **Settings → Desktop** (or open the editor directly with
-`cosmic-ext-applet-orbit --widgets --edit`). Cards form auto-height Masonry
+`cosmic-ext-applet-ctrl-space --widgets --edit`). Cards form auto-height Masonry
 stacks that never overlap your COSMIC panel or dock, with uniform screen-edge
 and card spacing. Use the GPU-rendered drag-and-drop **Layout Editor** to snap
 stacks to edges or neighbours, resize stack widths, reorder cards, or split a
 card into a new stack. Save and switch named **Widget profiles** (e.g. "Work"
 vs. "Home", also switchable automatically via Scenes). Each stack chooses its
 overlap layer (**Background**, **Top**, or **Overlay** with optional
-**Click-through**), and Orbit's panel popup always rises above every desktop
+**Click-through**), and Ctrl Space's panel popup always rises above every desktop
 stack so settings stay reachable. Each pinned card can stay **Desktop only** or
 appear in **Desktop + Popup**, and you can toggle globally or per card whether
 Desktop-only cards keep their mini-indicators on the panel bar.
 
-Click Orbit's icon with the pencil in the popup for its settings window:
+Click Ctrl Space's icon with the pencil in the popup for its settings window:
 a card-first **Popup** page with live drag-and-drop columns and a categorized,
 filterable card picker (`Everyday`, `Focus`, `System & developer`, `All`), a
 unified **Profiles** page with 4 built-in starter layouts (**Minimal**,
@@ -313,29 +324,29 @@ cards and each card's own settings. You can search all settings by name, and
 export them to a file to import on another computer (a file's commands are
 shown before any of it is taken).
 
-VPN and Wi-Fi passwords work without COSMIC Settings open. Orbit finds them in
+VPN and Wi-Fi passwords work without COSMIC Settings open. Ctrl Space finds them in
 your keyring or asks you.
 
 <details>
 <summary><b>Showing Claude Code usage</b></summary>
 
-Orbit reads Codex limits by itself, and Antigravity's while Antigravity
+Ctrl Space reads Codex limits by itself, and Antigravity's while Antigravity
 runs (it asks Antigravity's own service on your computer, nothing online).
 For Claude Code, the **AI usage** page
-of Orbit's settings sets it up with a click (keeping a status line you
+of Ctrl Space's settings sets it up with a click (keeping a status line you
 have), or add this to `~/.claude/settings.json` yourself:
 
 ```json
 "statusLine": {
   "type": "command",
-  "command": "umask 077; tee ~/.claude/orbit-status.json >/dev/null"
+  "command": "umask 077; tee ~/.claude/ctrl-space-status.json >/dev/null"
 }
 ```
 
 If you already have a status line, put the `tee` in front of it:
 
 ```sh
-umask 077; tee ~/.claude/orbit-status.json | your-status-line-command
+umask 077; tee ~/.claude/ctrl-space-status.json | your-status-line-command
 ```
 
 The numbers update each time Claude Code answers.
@@ -397,11 +408,11 @@ by you.
 
 ## Troubleshooting
 
-To see what Orbit finds on your system, run:
+To see what Ctrl Space finds on your system, run:
 
 ```sh
-cosmic-ext-applet-orbit --check
-flatpak run io.github.danielhanzs.CosmicExtAppletOrbit --check   # Flatpak
+cosmic-ext-applet-ctrl-space --check
+flatpak run io.github.danielhanzs.CosmicExtAppletCtrlSpace --check   # Flatpak
 ```
 
 - **No calendar events or to-dos.** Install `evolution-data-server` and add an
@@ -416,13 +427,13 @@ flatpak run io.github.danielhanzs.CosmicExtAppletOrbit --check   # Flatpak
 
 ## Translating
 
-Orbit is in the 76 languages COSMIC is translated into. Most started as
+Ctrl Space is in the 76 languages COSMIC is translated into. Most started as
 machine translations, so fixes from native speakers are very welcome. Each
 language is one file in `i18n/`. Edit it, keep the ids and open a pull request.
 
 ## Support
 
-Orbit is free and open source, made in spare time. If it's useful to you, you
+Ctrl Space is free and open source, made in spare time. If it's useful to you, you
 can help keep it going:
 
 <p>

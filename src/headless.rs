@@ -5,7 +5,7 @@
 //! iced breaks in a view shows here as a panic, or as a picture with
 //! nothing in it.
 //!
-//! `ORBIT_SHOTS=<folder> cargo test` keeps each picture there as a PNG, to
+//! `CTRL_SPACE_SHOTS=<folder> cargo test` keeps each picture there as a PNG, to
 //! look at. The tests ask only that a picture has something in it: what it
 //! has depends on the fonts and icon themes of where they run.
 
@@ -48,11 +48,11 @@ pub fn draw<'a, Message: 'a>(view: cosmic::Element<'a, Message>, size: (f32, f32
 /// The view drawn at that size: at rest, then with the pointer over each
 /// part of it in turn (what's under it lights, and its tooltip comes),
 /// then at rest again, which is the picture given back. `name` is the
-/// picture's among `ORBIT_SHOTS`.
+/// picture's among `CTRL_SPACE_SHOTS`.
 pub fn shoot<'a, Message: 'a>(name: &str, view: cosmic::Element<'a, Message>, size: (f32, f32), theme: &cosmic::Theme) -> Shot {
     let (width, height) = (size.0.ceil() as u32, size.1.ceil() as u32);
     let shot = Shot { width, height, rgba: drawn(view, size, theme, true).expect("a picture") };
-    if let Some(folder) = std::env::var_os("ORBIT_SHOTS") {
+    if let Some(folder) = std::env::var_os("CTRL_SPACE_SHOTS") {
         let folder = std::path::PathBuf::from(folder);
         _ = std::fs::create_dir_all(&folder);
         image::save_buffer(folder.join(format!("{name}.png")), &shot.rgba, shot.width, shot.height, image::ColorType::Rgba8).expect("the picture saved");
@@ -141,7 +141,7 @@ mod tests {
     fn a_view_is_drawn_and_an_empty_one_is_blank() {
         for (name, theme) in themes() {
             let column = widget::Column::new()
-                .push(widget::text::body("Orbit"))
+                .push(widget::text::body("Ctrl Space"))
                 .push(widget::button::standard("A button").on_press(()))
                 .push(widget::icon::from_name("audio-volume-high-symbolic").size(32));
             let shot = shoot(&format!("headless-{name}"), column.into(), (240.0, 120.0), &theme);

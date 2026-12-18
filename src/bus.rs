@@ -45,7 +45,7 @@ where
     let conn = session().await.map_err(fail)?;
     let portal_owner = name_owner(&conn, "org.freedesktop.portal.Desktop").await.map_err(fail)?;
     let rand = crate::host::hex_random::<16>().ok_or("no entropy for portal token")?;
-    let token = format!("orbit_{rand}");
+    let token = format!("ctrl_space_{rand}");
     let sender = conn.unique_name().ok_or("no bus name")?.trim_start_matches(':').replace('.', "_");
     // The answer comes on a request object named by our unguessable token:
     // subscribed before asking and pinned to the portal's unique bus owner.

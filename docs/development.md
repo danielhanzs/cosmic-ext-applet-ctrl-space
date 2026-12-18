@@ -1,4 +1,4 @@
-# Developing Orbit
+# Developing Ctrl Space
 
 ## Building and testing
 
@@ -19,7 +19,7 @@ settings window. A view that an update of libcosmic or iced breaks panics
 there. To look at what they draw, keep the pictures:
 
 ```sh
-ORBIT_SHOTS=/tmp/orbit-shots cargo test smoke
+CTRL_SPACE_SHOTS=/tmp/ctrl-space-shots cargo test smoke
 ```
 
 A test is a preview (see Screenshots below): what it shows is made up, the
@@ -72,24 +72,24 @@ settings are the defaults, and nothing of yours is read, started or saved.
 | `src/pomodoro.rs` | the pomodoro timer |
 | `src/updates.rs` | counting updates |
 | `src/config.rs` | saved preferences, your tiles and note, COSMIC settings |
-| `src/check.rs` | `--check`: what Orbit finds on this system |
+| `src/check.rs` | `--check`: what Ctrl Space finds on this system |
 | `src/headless.rs` | tests only: a view drawn with no display, and its picture |
 | `src/i18n.rs` | loading translations, date formats |
 | `src/icons.rs`, `src/style.rs` | drawn icons and QR codes; tile and button styles |
 | `src/swipe.rs` | lets sideways swipes reach sideways lists inside the popup |
 | `src/host.rs`, `src/bus.rs` | host programs and files (from a Flatpak too); shared D-Bus connections |
-| `i18n/<language>/cosmic_ext_applet_orbit.ftl` | the words, one file per language |
+| `i18n/<language>/cosmic_ext_applet_ctrl_space.ftl` | the words, one file per language |
 
-Orbit listens to NetworkManager, BlueZ, UPower, power-profiles-daemon,
+Ctrl Space listens to NetworkManager, BlueZ, UPower, power-profiles-daemon,
 PipeWire, the compositor and COSMIC's own settings, so changes made anywhere
 else show up at once.
 
 Connections whose password is stored "for this user only" (agent-owned) can
 only connect while a NetworkManager secret agent answers for them. COSMIC
-Settings is one, but only while it's open. Orbit registers as a secret agent
+Settings is one, but only while it's open. Ctrl Space registers as a secret agent
 itself: it looks the password up in the keyring (Secret Service), unlocking it
 with the keyring's own dialog if needed, and otherwise asks in the popup. Only
-NetworkManager itself may ask Orbit for secrets; other callers are refused.
+NetworkManager itself may ask Ctrl Space for secrets; other callers are refused.
 
 ## Flatpak
 
@@ -101,31 +101,31 @@ flatpak run org.flatpak.Builder --user --install --force-clean \
 ```
 
 `flatpak/local.json` builds the working tree, fetching crates as it builds.
-`flatpak/io.github.danielhanzs.CosmicExtAppletOrbit.json` is the manifest
+`flatpak/io.github.danielhanzs.CosmicExtAppletCtrlSpace.json` is the manifest
 for the COSMIC Flatpak repository: it builds the release tag offline, from
 `flatpak/cargo-sources.json`, which `flatpak/generate-sources.sh` makes from
 `Cargo.lock`.
 
-In the sandbox Orbit runs `wpctl`, `pactl`, `curl`, `cosmic-randr`,
+In the sandbox Ctrl Space runs `wpctl`, `pactl`, `curl`, `cosmic-randr`,
 `ddcutil`, `cosmic-settings`… on the host through `flatpak-spawn --host`,
 as COSMIC applets in Flatpak do.
 
 ## Debug logging
 
-Set `RUST_LOG=cosmic_ext_applet_orbit=debug` in the environment the panel
+Set `RUST_LOG=cosmic_ext_applet_ctrl_space=debug` in the environment the panel
 starts with, then follow the log:
 
 ```sh
-journalctl --user -f | grep CosmicExtAppletOrbit
+journalctl --user -f | grep CosmicExtAppletCtrlSpace
 ```
 
 ## Screenshots
 
-`ORBIT_PREVIEW` starts Orbit with its popup open by itself, set for that run
+`CTRL_SPACE_PREVIEW` starts Ctrl Space with its popup open by itself, set for that run
 only (nothing is saved), framed in magenta to cut it out of a screenshot:
 
 ```sh
-LC_ALL=en_GB.UTF-8 ORBIT_PREVIEW=dropdown,islands,calendar,weather ./target/release/cosmic-ext-applet-orbit
+LC_ALL=en_GB.UTF-8 CTRL_SPACE_PREVIEW=dropdown,islands,calendar,weather ./target/release/cosmic-ext-applet-ctrl-space
 ```
 
 Nothing of your own shows in a preview (its screenshots go public) unless
@@ -152,14 +152,14 @@ Options:
   frame as tall as the screen allows, and a hand's moves played on it once
   the popup is open (see below)
 
-`ORBIT_MONTH=1`…`12` shows that month's picture behind the calendar's head
+`CTRL_SPACE_MONTH=1`…`12` shows that month's picture behind the calendar's head
 (snow in January, hearts in February, … shooting stars in August), whatever
 the date.
 
-The settings window is its own: `cosmic-ext-applet-orbit --settings [page]`,
+The settings window is its own: `cosmic-ext-applet-ctrl-space --settings [page]`,
 where the page is `tiles` or a card's name (`weather`, `clocks`, `usage`,
 `controls`).
-With `ORBIT_PREVIEW` set (to anything), it shows its page alone, without the
+With `CTRL_SPACE_PREVIEW` set (to anything), it shows its page alone, without the
 side bar, in a magenta line to cut it out by; click it first, so no other
 window covers part of it.
 - `user`: your name and picture in the header
@@ -167,7 +167,7 @@ window covers part of it.
 ### Animated card demos
 
 The `.gif` (GitHub `README.md`) and `.webp` (`site/index.html`) of each card
-show it alone and at work: `ORBIT_PREVIEW=…,demo:<card>` opens the popup with
+show it alone and at work: `CTRL_SPACE_PREVIEW=…,demo:<card>` opens the popup with
 that card only and plays on it what a hand would do (a note typed and ticked,
 months turned, a stack opened), from made-up data. The moves are in
 `src/app/demo.rs`, as the card's own messages, so a clip shows what a click
@@ -202,7 +202,7 @@ Each of these syncs the demo galleries in `README.md` and `site/index.html`.
 ```sh
 ./release.sh 0.8.0 "What changed, in a sentence or two."
 ./release.sh --dry-run 0.8.0 "..."   # shows what it would do, changes nothing
-FLATPAK_BRANCH=cosmic-ext-applet-orbit-v0.7.0 ./release.sh 0.8.0 "..."   # updates that open pull request
+FLATPAK_BRANCH=cosmic-ext-applet-ctrl-space-v0.7.0 ./release.sh 0.8.0 "..."   # updates that open pull request
 ```
 
 Bumps the version (Cargo, AppStream metainfo with the notes, the Flatpak
@@ -214,7 +214,7 @@ message, and prints the links for the GitHub release and the pull request.
 ## Translations
 
 The words live in [Fluent](https://projectfluent.org) files,
-`i18n/<language>/cosmic_ext_applet_orbit.ftl`, one `id = text` per line, as
+`i18n/<language>/cosmic_ext_applet_ctrl_space.ftl`, one `id = text` per line, as
 in COSMIC's own applets. `cargo test` checks that every file has every id and
 loads. Dates, month and day names, the first day of the week and the 12/24-hour
 clock follow the region format (`LC_TIME`) through ICU, as COSMIC's own clock

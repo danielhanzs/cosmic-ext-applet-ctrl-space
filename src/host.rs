@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The system's programs and files, from wherever Orbit runs: directly, or
+//! The system's programs and files, from wherever Ctrl Space runs: directly, or
 //! from a Flatpak sandbox, which has neither, through `flatpak-spawn --host`.
 
 use std::{path::PathBuf, sync::LazyLock};
@@ -11,7 +11,7 @@ pub fn in_flatpak() -> bool {
     *FLATPAK
 }
 
-/// A host program, to give arguments to. In a sandbox it ends with Orbit.
+/// A host program, to give arguments to. In a sandbox it ends with Ctrl Space.
 pub fn command(program: &str) -> tokio::process::Command {
     if in_flatpak() {
         let mut command = tokio::process::Command::new("flatpak-spawn");
@@ -99,7 +99,7 @@ pub fn open_path(path: &str) -> bool {
 }
 
 /// A host program for a thread of its own to start and wait for (`command`
-/// is the runtime's). In a sandbox it outlives Orbit.
+/// is the runtime's). In a sandbox it outlives Ctrl Space.
 pub fn blocking(program: &str) -> std::process::Command {
     if in_flatpak() {
         let mut command = std::process::Command::new("flatpak-spawn");

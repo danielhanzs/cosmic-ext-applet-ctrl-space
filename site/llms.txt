@@ -1,17 +1,17 @@
-# Orbit
+# Ctrl Space
 
-> Orbit (cosmic-ext-applet-orbit) is a free, open-source quick settings and control center applet for the COSMIC desktop on Linux (Pop!_OS and others). One popup on the panel holds quick toggles, sliders, a calendar, the weather, notifications, media controls, to-dos and developer cards. Written in Rust with libcosmic, licensed GPL-3.0, by Dániel Hánzs. Unofficial community project, not made or endorsed by System76.
+> Ctrl Space (cosmic-ext-applet-ctrl-space) is a free, open-source quick settings and control center applet for the COSMIC desktop on Linux (Pop!_OS and others). One popup on the panel holds quick toggles, sliders, a calendar, the weather, notifications, media controls, to-dos and developer cards. Written in Rust with libcosmic, licensed GPL-3.0, by Dániel Hánzs. Unofficial community project, not made or endorsed by System76.
 
 ## Key facts
 
-- Name: Orbit; application ID `io.github.danielhanzs.CosmicExtAppletOrbit`; binary `cosmic-ext-applet-orbit`
-- Latest version: 2.4.0, released 2026-12-17
+- Name: Ctrl Space (called Orbit, `cosmic-ext-applet-orbit`, up to 2.4); opens with Ctrl+Space; application ID `io.github.danielhanzs.CosmicExtAppletCtrlSpace`; binary `cosmic-ext-applet-ctrl-space`
+- Latest version: 2.4.1, released 2026-12-18
 - Platform: Linux with the COSMIC desktop 1.11 or newer (Wayland)
 - Price: free; license: GNU GPL-3.0
 - Language: Rust (1.93 or newer to build); toolkit: libcosmic / iced
 - Translations: 76 languages
 - Install: COSMIC Store (Flatpak), listed under Applets; or build from source with `./install.sh`
-- After installing: COSMIC Settings → Desktop → Panel → Applets → Add applet → Orbit
+- After installing: COSMIC Settings → Desktop → Panel → Applets → Add applet → Ctrl Space
 - Privacy: only the weather goes online (Open-Meteo, for the places you pick, no account); everything else stays on your computer
 - Author: Dániel Hánzs (GitHub: danielhanzs), https://dhanzs.dev
 
@@ -25,7 +25,18 @@
 - Scenes: one tile sets several things at once, also by themselves at a time or on an event
 - Launcher search: type in the popup to find apps, windows, settings, or to calculate
 
-## New in 2.4.0
+## Name and keyboard shortcut
+
+- Ctrl Space was called Orbit (`cosmic-ext-applet-orbit`, `io.github.danielhanzs.CosmicExtAppletOrbit`) up to version 2.4. Updating keeps the settings and the applet's place on the panel; dhanzs.dev/orbit now leads to dhanzs.dev/ctrl-space
+- Ctrl+Space opens and closes the popup from any app. It is set up in COSMIC's custom shortcuts on first start; what the keys did before is kept and comes back when the shortcut is turned off (settings → Panel → Keyboard shortcut)
+- Other keys: a COSMIC custom shortcut running `cosmic-ext-applet-ctrl-space --toggle` (Flatpak: `flatpak run io.github.danielhanzs.CosmicExtAppletCtrlSpace --toggle`)
+
+## New in 2.4.1 (2026-12-18)
+
+- Orbit is renamed Ctrl Space, with a new icon and site
+- Ctrl+Space opens the popup from any app, on by default; the Super key switch Orbit had is gone, and the Super key gets back what it did
+
+## New in 2.4.0 (2026-12-17)
 
 - Every panel icon and every tile's icon is set on its own: off, when active, or always shown (faint while idle)
 - The icons' order is set by dragging them on the panel preview in the settings
@@ -42,15 +53,15 @@
 
 ## Links
 
-- [Website](https://orbit.dhanzs.dev/): overview, screenshots, clips of every card, install steps
-- [Source code](https://github.com/danielhanzs/cosmic-ext-applet-orbit): Rust sources, issues
-- [README](https://github.com/danielhanzs/cosmic-ext-applet-orbit#readme): full feature list, installation, optional packages
-- [Changelog](https://github.com/danielhanzs/cosmic-ext-applet-orbit/blob/main/CHANGELOG.md): what changed in each release
-- [Releases](https://github.com/danielhanzs/cosmic-ext-applet-orbit/releases): tagged versions
-- [Roadmap](https://github.com/danielhanzs/cosmic-ext-applet-orbit/blob/main/ROADMAP.md): what is planned
-- [Developer guide](https://github.com/danielhanzs/cosmic-ext-applet-orbit/blob/main/docs/development.md): building, testing, screenshots
-- [Security policy](https://github.com/danielhanzs/cosmic-ext-applet-orbit/blob/main/SECURITY.md)
-- [Author's site](https://dhanzs.dev/orbit): project deep dive
+- [Website](https://ctrlspace.dhanzs.dev/): overview, screenshots, clips of every card, install steps
+- [Source code](https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space): Rust sources, issues
+- [README](https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space#readme): full feature list, installation, optional packages
+- [Changelog](https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/blob/main/CHANGELOG.md): what changed in each release
+- [Releases](https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/releases): tagged versions
+- [Roadmap](https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/blob/main/ROADMAP.md): what is planned
+- [Developer guide](https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/blob/main/docs/development.md): building, testing, screenshots
+- [Security policy](https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/blob/main/SECURITY.md)
+- [Author's site](https://dhanzs.dev/ctrl-space): project deep dive
 
 ## Optional
 

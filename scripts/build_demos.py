@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Automated demo recorder & GIF/WebP builder for Orbit (using Kooha + ffmpeg)."""
+"""Automated demo recorder & GIF/WebP builder for Ctrl Space (using Kooha + ffmpeg)."""
 
 from __future__ import annotations
 
@@ -100,19 +100,19 @@ def find_ffmpeg() -> list[str]:
     raise SystemExit("ffmpeg not found (install ffmpeg or Kooha Flatpak).")
 
 
-def find_orbit_bin() -> Path:
+def find_ctrl_space_bin() -> Path:
     # The checkout's own build first: the demos are of what's worked on.
     candidates = [
-        ROOT / "target" / "release" / "cosmic-ext-applet-orbit",
-        Path.home() / ".local" / "bin" / "cosmic-ext-applet-orbit",
-        ROOT / "target" / "debug" / "cosmic-ext-applet-orbit",
+        ROOT / "target" / "release" / "cosmic-ext-applet-ctrl-space",
+        Path.home() / ".local" / "bin" / "cosmic-ext-applet-ctrl-space",
+        ROOT / "target" / "debug" / "cosmic-ext-applet-ctrl-space",
     ]
     for c in candidates:
         if c.is_file() and os.access(c, os.X_OK):
             return c
-    if found := shutil.which("cosmic-ext-applet-orbit"):
+    if found := shutil.which("cosmic-ext-applet-ctrl-space"):
         return Path(found)
-    raise SystemExit("cosmic-ext-applet-orbit binary not found. Run ./install.sh or cargo build --release.")
+    raise SystemExit("cosmic-ext-applet-ctrl-space binary not found. Run ./install.sh or cargo build --release.")
 
 
 def run_ffmpeg(ffmpeg_cmd: list[str], args: list[str]) -> None:
@@ -497,7 +497,7 @@ def selected_cards(names: list[str]) -> list[CardSpec]:
 
 
 def cmd_record(args: argparse.Namespace) -> None:
-    orbit = find_orbit_bin()
+    bin = find_ctrl_space_bin()
     selected = selected_cards(args.cards)
 
     # Launch Kooha if not already running.
@@ -526,16 +526,16 @@ def cmd_record(args: argparse.Namespace) -> None:
         print(f"[{i}/{len(selected)}] Recording '{spec.name}' ({spec.preview})...")
         env = os.environ.copy()
         env["LC_ALL"] = "en_GB.UTF-8"
-        env["ORBIT_PREVIEW"] = spec.preview or ""
+        env["CTRL_SPACE_PREVIEW"] = spec.preview or ""
         proc = subprocess.Popen(
-            [str(orbit)],
+            [str(bin)],
             env=env,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
         launch_t = time.monotonic()
-        # ORBIT_PREVIEW waits 5.0s before opening the popup, and a demo's
+        # CTRL_SPACE_PREVIEW waits 5.0s before opening the popup, and a demo's
         # moves follow: closed only once the clip's length has been shown.
         time.sleep(5.1)
         clip_start = max(0.0, launch_t + 5.0 - t0)
@@ -577,7 +577,7 @@ def cmd_build(args: argparse.Namespace) -> None:
         first_start = float(clips[0]["start"])
         first_hit = find_first_magenta_time(ffmpeg_cmd, video)
         if first_hit is None:
-            raise SystemExit(f"Could not find any Orbit preview frame (#ff00ff border) in {video}")
+            raise SystemExit(f"Could not find any Ctrl Space preview frame (#ff00ff border) in {video}")
         offset = max(0.0, first_hit - first_start)
         print(f"Auto-aligned recording offset: +{offset:.2f}s (first card frame at {first_hit:.2f}s)")
 
@@ -615,7 +615,7 @@ def build_clip(
 
 def cmd_capture(args: argparse.Namespace) -> None:
     """The demos with no recorder: each card's popup shot CAPTURE_FPS times a second, the shots made its clip."""
-    orbit = find_orbit_bin()
+    bin = find_ctrl_space_bin()
     ffmpeg_cmd = find_ffmpeg()
     selected = selected_cards(args.cards)
     shots = TMP_DIR / "shots"
@@ -627,8 +627,8 @@ def cmd_capture(args: argparse.Namespace) -> None:
         shots.mkdir(parents=True)
         env = os.environ.copy()
         env["LC_ALL"] = "en_GB.UTF-8"
-        env["ORBIT_PREVIEW"] = spec.preview or ""
-        proc = subprocess.Popen([str(orbit)], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        env["CTRL_SPACE_PREVIEW"] = spec.preview or ""
+        proc = subprocess.Popen([str(bin)], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         # The popup opens 5 s in: from just before it, until its moves are over.
         time.sleep(4.5)
         t0 = time.monotonic()
@@ -681,10 +681,10 @@ def cmd_convert(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Record and convert Orbit card animations (Kooha + ffmpeg).")
+    parser = argparse.ArgumentParser(description="Record and convert Ctrl Space card animations (Kooha + ffmpeg).")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_rec = sub.add_parser("record", help="Play ORBIT_PREVIEW cards in sequence while Kooha records.")
+    p_rec = sub.add_parser("record", help="Play CTRL_SPACE_PREVIEW cards in sequence while Kooha records.")
     p_rec.add_argument(
         "--auto-start",
         type=float,

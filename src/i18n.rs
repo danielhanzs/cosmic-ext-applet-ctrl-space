@@ -77,7 +77,7 @@ strings!(
     display_settings,
     sound_settings,
     keyboard_settings,
-    orbit_settings,
+    ctrl_space_settings,
     sound_output,
     amplification,
     no_events,
@@ -491,9 +491,9 @@ strings!(
     shortcut_command,
     shortcut_hint,
     open_shortcuts,
-    super_key_orbit,
-    super_key_orbit_hint,
-    super_key_failed,
+    ctrl_space_shortcut,
+    ctrl_space_shortcut_hint,
+    shortcut_failed,
     scene_on,
     switch_on_by_itself,
     trigger_time,
@@ -737,7 +737,7 @@ pub fn in_days(days: i64) -> String {
     using("in-days", &[days.to_string()])
 }
 
-/// "Orbit was updated to 1.5.0".
+/// "Ctrl Space was updated to 1.5.0".
 pub fn updated_to(version: &str) -> String {
     using("updated-to", &[version.to_string()])
 }

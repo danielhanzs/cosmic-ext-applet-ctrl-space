@@ -1028,7 +1028,7 @@ impl App {
                     input_zone,
                     anchor: Anchor::TOP | Anchor::LEFT,
                     output: target_output,
-                    namespace: format!("orbit-stack-{}", s.id),
+                    namespace: format!("ctrl-space-stack-{}", s.id),
                     margin: IcedMargin { top, left, right: 0, bottom: 0 },
                     size: None,
                     exclusive_zone: -1,
@@ -1081,7 +1081,7 @@ impl App {
             input_zone: None,
             anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
             output: target_output,
-            namespace: "orbit-widget-grid".into(),
+            namespace: "ctrl-space-widget-grid".into(),
             margin: IcedMargin::default(),
             size: None,
             exclusive_zone: -1,
@@ -1149,7 +1149,7 @@ impl App {
         }
 
         let body = widget::scrollable(col);
-        cosmic::widget::autosize::autosize(body, widget::Id::new(format!("orbit-stack-{stack_id}")))
+        cosmic::widget::autosize::autosize(body, widget::Id::new(format!("ctrl-space-stack-{stack_id}")))
             .limits(Limits::NONE.width(width).min_height(1.0).max_height(max_h))
             .into()
     }

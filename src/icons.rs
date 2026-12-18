@@ -112,13 +112,13 @@ pub fn bolt() -> icon::Handle {
     HANDLE.clone()
 }
 
-/// Orbit's own sign with a pencil cut into its corner: its settings, not
+/// Ctrl Space's own sign with a pencil cut into its corner: its settings, not
 /// COSMIC's, whose gear sits beside it.
-pub fn orbit_settings() -> icon::Handle {
+pub fn ctrl_space_settings() -> icon::Handle {
     static HANDLE: LazyLock<icon::Handle> = LazyLock::new(|| {
         svg_with(
             r##"<defs><mask id="m"><rect width="16" height="16" fill="#fff"/><rect x="-2.3" y="-6" width="4.6" height="12" fill="#000" transform="translate(11.6 11.6) rotate(45)"/></mask></defs>"##,
-            r#"<g mask="url(#m)"><path fill-rule="evenodd" d="M8 3a5 5 0 1 0 0 10A5 5 0 0 0 8 3zM5.6 5.6h1.9v1.9H5.6zm2.9 0h1.9v1.9H8.5zM5.6 8.5h1.9v1.9H5.6zm2.9 0h1.9v1.9H8.5z"/><path d="M14.3 3.6c.9.4 1.3 1.1 1 1.9-.4 1.3-2.3 2.8-5 3.9l-.1-1.2c2.1-.9 3.6-2 3.9-2.9.1-.3 0-.5-.3-.7zM1.7 12.4c-.9-.4-1.3-1.1-1-1.9.2-.6.8-1.3 1.6-2l.2 1.3c-.4.4-.6.7-.7 1-.1.3 0 .5.3.7.6.3 1.9.3 3.5-.1l.9.9c-2 .6-3.8.6-4.8.1z"/></g><g transform="translate(11.9 11.9) rotate(45)"><rect x="-1.25" y="-4.6" width="2.5" height="1.5" rx=".5"/><rect x="-1.25" y="-2.5" width="2.5" height="4.2"/><path d="M-1.25 2.3h2.5L0 4.6z"/></g>"#,
+            r#"<g mask="url(#m)"><path fill-rule="evenodd" d="M2.5 1.5h5A1.5 1.5 0 0 1 9 3v2.5A1.5 1.5 0 0 1 7.5 7h-5A1.5 1.5 0 0 1 1 5.5V3a1.5 1.5 0 0 1 1.5-1.5zM2.5 3v2.5h5V3z"/><path fill-rule="evenodd" d="M2.5 9h11A1.5 1.5 0 0 1 15 10.5V13a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 13v-2.5A1.5 1.5 0 0 1 2.5 9zm0 1.5V13h11v-2.5z"/><path d="M10.5 1.2A4.8 4.8 0 0 1 15.3 6h-1.2a3.6 3.6 0 0 0-3.6-3.6z"/><circle cx="13.5" cy="3" r="1.7"/></g><g transform="translate(11.9 11.9) rotate(45)"><rect x="-1.25" y="-4.6" width="2.5" height="1.5" rx=".5"/><rect x="-1.25" y="-2.5" width="2.5" height="4.2"/><path d="M-1.25 2.3h2.5L0 4.6z"/></g>"#,
         )
     });
     HANDLE.clone()
@@ -230,7 +230,7 @@ mod tests {
         if !std::path::Path::new("/usr/share/icons/Cosmic/index.theme").exists() {
             return;
         }
-        // Names that are not Orbit's to draw: an example of what a script
+        // Names that are not Ctrl Space's to draw: an example of what a script
         // card may say, an app's icon in made-up data, a test's.
         let others = ["drive-harddisk-symbolic", "web-browser-symbolic", "chat-symbolic", "mail-message-new-symbolic"];
         fn sources(folder: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
@@ -268,7 +268,7 @@ mod tests {
 
     #[test]
     fn qr_valid_and_too_large() {
-        assert!(qr("WIFI:S:Orbit;T:WPA;P:secret;;").is_some());
+        assert!(qr("WIFI:S:Ctrl Space;T:WPA;P:secret;;").is_some());
         let huge = "a".repeat(5000);
         assert!(qr(&huge).is_none());
     }

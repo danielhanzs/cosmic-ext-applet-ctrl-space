@@ -336,7 +336,7 @@ pub async fn start_hotspot(device: OwnedObjectPath, saved: Option<OwnedObjectPat
     }
     let host = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default().trim().to_string();
     // SSIDs are at most 32 bytes: cut a long host name on a character boundary.
-    let mut ssid = if host.is_empty() { "Orbit".to_string() } else { host };
+    let mut ssid = if host.is_empty() { "Ctrl Space".to_string() } else { host };
     while ssid.len() > 32 {
         ssid.pop();
     }
@@ -529,7 +529,7 @@ fn rfkill_unblock_bluetooth() -> std::io::Result<()> {
 }
 
 /// Looking for devices near started or stopped. BlueZ counts it per
-/// client: ours stops when we say so, or when Orbit goes.
+/// client: ours stops when we say so, or when Ctrl Space goes.
 pub async fn bt_discover(adapter: OwnedObjectPath, on: bool) -> zbus::Result<()> {
     let conn = crate::bus::system().await?;
     let method = if on { "StartDiscovery" } else { "StopDiscovery" };
@@ -1447,7 +1447,7 @@ mod dns_tests {
     #[test]
     fn tells_once_when_charged() {
         let mut alert = ChargeAlert::default();
-        // Already there when Orbit starts: not news.
+        // Already there when Ctrl Space starts: not news.
         assert!(!alert.check(80.0, true, 80));
         assert!(!alert.check(81.0, true, 80));
         // Unplugged, plugged in again, charged up: told once.

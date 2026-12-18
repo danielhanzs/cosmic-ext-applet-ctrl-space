@@ -296,7 +296,7 @@ mod tests {
 
 /// A sound of the desktop's sound theme, played and left be: through
 /// libcanberra (the user's theme), else freedesktop's file by PipeWire or
-/// PulseAudio. `id` is one of Orbit's own names, safe in a shell line.
+/// PulseAudio. `id` is one of Ctrl Space's own names, safe in a shell line.
 pub fn sound(id: &'static str) {
     let file = format!("/usr/share/sounds/freedesktop/stereo/{id}.oga");
     let line = format!("exec 2>/dev/null; canberra-gtk-play -i {id} || pw-play {file} || paplay {file}");
@@ -310,7 +310,7 @@ pub async fn notify(summary: String, body: String) {
 
 /// A notification with buttons, as (key, label); "default" is a click on
 /// it. Its id, to know its answers by (`answers`).
-/// Orbit's bodies are plain text: escaped, as COSMIC's server reads markup
+/// Ctrl Space's bodies are plain text: escaped, as COSMIC's server reads markup
 /// (and links) in them, which an event's title or a file name could carry.
 pub async fn notify_with(summary: String, body: String, actions: Vec<(&'static str, String)>) -> Option<u32> {
     send(summary, body, actions, 0).await
@@ -318,7 +318,7 @@ pub async fn notify_with(summary: String, body: String, actions: Vec<(&'static s
 
 /// One that comes again and again (the eyes' break): in the place of the
 /// one before it, not piled on it.
-// ponytail: sent whether anyone is at the screen; skipped while idle, once Orbit watches for that.
+// ponytail: sent whether anyone is at the screen; skipped while idle, once Ctrl Space watches for that.
 pub async fn remind(summary: String, body: String) {
     use std::sync::atomic::{AtomicU32, Ordering};
     static LAST: AtomicU32 = AtomicU32::new(0);
@@ -339,7 +339,7 @@ async fn send(summary: String, body: String, actions: Vec<(&'static str, String)
             "/org/freedesktop/Notifications",
             Some(NOTIFICATIONS),
             "Notify",
-            &("Orbit", replaces, "alarm-symbolic", summary, body, actions, hints, -1i32),
+            &("Ctrl Space", replaces, "alarm-symbolic", summary, body, actions, hints, -1i32),
         )
         .await
         .ok()?;

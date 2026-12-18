@@ -39,7 +39,7 @@ pub struct Notification {
     /// Asked by its app not to be kept (a transient hint): shown, never saved.
     #[serde(skip)]
     pub transient: bool,
-    /// Orbit's own name for it: daemon ids start over when it restarts, so a
+    /// Ctrl Space's own name for it: daemon ids start over when it restarts, so a
     /// kept notification's id may be a live one's.
     #[serde(skip)]
     pub key: u64,

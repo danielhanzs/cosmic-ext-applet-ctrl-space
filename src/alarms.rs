@@ -31,7 +31,7 @@ impl Alarm {
     }
 }
 
-/// A rung alarm this late (Orbit wasn't running) is let go unsaid.
+/// A rung alarm this late (Ctrl Space wasn't running) is let go unsaid.
 const STALE: i64 = 12 * 3600;
 
 /// The word that's a number (or `f` reads) first, else the last: it, and

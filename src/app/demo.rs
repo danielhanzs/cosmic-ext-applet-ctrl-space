@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A card at work, for a recording: `ORBIT_PREVIEW=demo:tasks` opens the
+//! A card at work, for a recording: `CTRL_SPACE_PREVIEW=demo:tasks` opens the
 //! popup with that card alone, on made-up data, and does on it what a hand
 //! would, a move at a time.
 //!
@@ -27,7 +27,7 @@ use crate::{
 /// where a preview keeps the real ones out.
 pub(super) const MADE_UP: u32 = u32::MAX;
 
-/// The card a demo is of: the `demo:tasks` among ORBIT_PREVIEW's options.
+/// The card a demo is of: the `demo:tasks` among CTRL_SPACE_PREVIEW's options.
 pub(super) fn card() -> Option<Section> {
     let preview = preview()?;
     let name = preview.split(',').find_map(|option| option.strip_prefix("demo:"))?;
@@ -154,7 +154,7 @@ impl App {
             }
             Section::Uptime => {
                 prefs.uptime_endpoints = vec![
-                    crate::uptime::Endpoint { name: "orbit.dhanzs.dev".into(), target: "https://orbit.dhanzs.dev".into() },
+                    crate::uptime::Endpoint { name: "ctrlspace.dhanzs.dev".into(), target: "https://ctrlspace.dhanzs.dev".into() },
                     crate::uptime::Endpoint { name: "API Gateway".into(), target: "https://api.example.com".into() },
                     crate::uptime::Endpoint { name: "Home NAS".into(), target: "10.0.0.10".into() },
                     crate::uptime::Endpoint { name: "Staging DB".into(), target: "10.0.0.42".into() },

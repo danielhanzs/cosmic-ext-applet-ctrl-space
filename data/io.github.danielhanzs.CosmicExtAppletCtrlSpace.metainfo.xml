@@ -1,0 +1,355 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.danielhanzs.CosmicExtAppletCtrlSpace</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>Ctrl Space</name>
+  <!-- Called Orbit up to 2.4. -->
+  <replaces>
+    <id>io.github.danielhanzs.CosmicExtAppletOrbit</id>
+  </replaces>
+  <summary>Control panel applet for the COSMIC™ desktop</summary>
+  <summary xml:lang="hu">Vezérlőpult applet a COSMIC™ asztali környezethez</summary>
+  <developer id="io.github.danielhanzs">
+    <name>Dániel Hánzs</name>
+  </developer>
+  <!-- Older readers of AppStream look only here. -->
+  <developer_name>Dániel Hánzs</developer_name>
+  <description>
+    <p>
+      Quick toggles, sliders, a calendar with your synced events and a dynamic
+      island for what's playing, filming or recording — in one popup on the panel of the COSMIC™ desktop, following your theme.
+    </p>
+    <p>Ctrl Space was called Orbit up to version 2.4. It is an independent project, not made or endorsed by System76.</p>
+    <ul>
+      <li>Wi-Fi, Bluetooth, VPN, power mode, do not disturb, dark style, airplane mode, microphone, keep awake, tiling, accessibility and touchpad tiles, with detail pages</li>
+      <li>Settings in a window of their own, laid out as COSMIC Settings: tiles to drag, make wide or small, or add; each card's own page; Claude Code's usage set up with a click</li>
+      <li>Volume with output picker, and screen brightness; a sound card with output, microphone and per-app volumes</li>
+      <li>The mouse wheel on the panel button sets the volume, a middle click mutes; the wheel also moves the sliders and turns the calendar's months, and Esc goes back or closes</li>
+      <li>Month calendar with events from GNOME Online Accounts calendars</li>
+      <li>Media controls, and which apps use the camera or microphone</li>
+      <li>VPN and Wi-Fi passwords from the keyring, or asked in the popup</li>
+      <li>Weather now, the hours as a bar colored by the weather or in columns, the days on one temperature scale, in your accent's shades; a notification center, a pomodoro timer, hotspot, updates</li>
+      <li>Small animations: cards rising in and folding open, moving weather icons, bars growing in, a live CPU curve; off with one switch</li>
+      <li>Bluetooth devices near found and paired from the popup</li>
+      <li>System load, open to-dos from your task lists, world clocks and timers</li>
+      <li>Keyboard layout switching, DNS switching, Game Mode, battery charge limit and keyboard backlight</li>
+      <li>Tiles of your own from any command, lit by a status command of your choice</li>
+      <li>Scenes: one tile setting do not disturb, dark style, volume, brightness, the power mode and more at once; on by themselves at a time, when the camera comes on, a meeting starts or the battery runs low</li>
+      <li>Type in the popup to find a tile, a card or its settings, work out a sum or convert units</li>
+      <li>Air quality and pollen, several weather places to swipe through, the moon's phase at night</li>
+      <li>The calendar as a month or the next 7, 14 or 30 days, with the calendars you choose; week numbers, holidays in red, a countdown to an event and a week's events at a click</li>
+      <li>Alarms, named timers, checklists in the note, Bluetooth headphones' battery and music or call mode</li>
+      <li>The pomodoro's focus time this week, and a notification when the battery is charged to its limit</li>
+      <li>Screen recording (with gpu-screen-recorder) and color picker tiles</li>
+      <li>Your next meeting on the panel, and a notification as it starts with a Join button</li>
+      <li>Weather alerts before rain, snow, hail or freezing rain</li>
+      <li>Notifications grouped by app; mute an app, or be reminded again in an hour</li>
+      <li>A phone card through KDE Connect: battery, ringing, notifications, sending files</li>
+      <li>Battery health and today's charge; temperatures, GPU load and disk space on the system card</li>
+      <li>Cards of your own, drawn from what a command prints (text or JSON)</li>
+      <li>Ctrl+Space opens it from anywhere (or any keys you choose, with --toggle); Tab and Enter work in the popup</li>
+      <li>Panel badges for a low battery and a dropped Wi-Fi</li>
+      <li>Displays (on, off, scale, mirror), removable drives, network details with Wi-Fi sharing by QR code, and external monitors' brightness over DDC/CI</li>
+      <li>Docker's Compose stacks and services: start, stop, restart, their logs and a shell in them</li>
+      <li>systemd services, searched: their state, journal, and starting, stopping, restarting</li>
+      <li>SSH quick connect, open ports and the busiest processes to end, and libvirt virtual machines</li>
+      <li>AI coding assistants' usage limits (Claude Code, Codex, Antigravity), on a card and as a meter on the panel, with a forecast of when a limit runs out, a 24-hour curve and a notification near the limit</li>
+      <li>On the panel: network speed, battery time left, a second time zone, seconds and the week's number; icons that keep their place</li>
+      <li>Account and power menus in the header: lock, log out, suspend, restart and shut down</li>
+      <li>Settings searched by name, exported to a file and imported, a file's commands shown first</li>
+      <li>Degrees and wind in your units, the week's first day, reduced motion, tight spacing and a compact popup as settings; the clock follows COSMIC's 12 or 24 hours</li>
+      <li>Quick to-dos and events, a note card, seeking in the playing track, keep awake for a while, and Do not disturb while a pomodoro focus runs</li>
+      <li>Opens as a dropdown, side panel or fullscreen, in one to three columns with independent per-column widths (1–5 items per row); one surface or separate islands, each card shown or hidden and in any order</li>
+      <li>Open windows card with live preview thumbnails (1–5 per row), plus keyboard-navigable Start Menu launcher search across open windows, installed applications, quick commands, calculator and settings</li>
+      <li>Native Wayland clipboard history for text and images (with 1–5 per-row image grid, search, pinning and password-manager filtering)</li>
+      <li>Git projects, Uptime &amp; ping monitor, Backups &amp; snapshots (Timeshift, Snapper, systemd timers), Tailscale, Home Assistant LAN control, daily Habits with streaks, Screen OCR and 20-20-20 eye-break reminders</li>
+      <li>Offline Recent files card for recently used documents, downloads and screenshots from your user folders</li>
+      <li>Unified Profiles page with built-in starter layouts (Minimal, Everyday, Focus, Dashboard) and saved Popup/Desktop profiles, plus a card-first Settings window with categorized card pickers</li>
+      <li>Desktop widget stacks with drag-and-drop Layout Editor, named profiles and extended automatic Scenes</li>
+      <li>Each panel icon and tile icon set on its own (off, when active, always) and ordered by dragging; a right click on an icon opens only its card; to-dos in groups and as a tree</li>
+      <li>In 76 languages, with dates in the region's format</li>
+    </ul>
+  </description>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Quick tiles, sliders, the calendar and the weather with air quality, in one popup</caption>
+      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.4.1/data/screenshots/dropdown.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Three columns: calendar, weather, clocks, tasks, a note, system and AI usage</caption>
+      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.4.1/data/screenshots/columns.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>As separate islands, with medium-contrast tiles, the AI usage and world clocks</caption>
+      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.4.1/data/screenshots/islands.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The settings window: how the popup opens and how its cards come in</caption>
+      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.4.1/data/screenshots/settings.png</image>
+    </screenshot>
+  </screenshots>
+  <launchable type="desktop-id">io.github.danielhanzs.CosmicExtAppletCtrlSpace.desktop</launchable>
+  <url type="homepage">https://ctrlspace.dhanzs.dev/</url>
+  <url type="bugtracker">https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/issues</url>
+  <url type="vcs-browser">https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space</url>
+  <url type="help">https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space#readme</url>
+  <url type="translate">https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/tree/main/i18n</url>
+  <url type="contribute">https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/pulls</url>
+  <url type="donation">https://github.com/sponsors/danielhanzs</url>
+  <provides>
+    <id>io.github.danielhanzs.CosmicExtAppletCtrlSpace.desktop</id>
+    <!-- What the COSMIC Store lists under Applets. -->
+    <id>com.system76.CosmicApplet</id>
+  </provides>
+  <categories>
+    <category>COSMIC</category>
+    <category>Settings</category>
+  </categories>
+  <keywords>
+    <keyword>COSMIC</keyword>
+    <keyword>applet</keyword>
+    <keyword>quick settings</keyword>
+    <keyword>control center</keyword>
+    <keyword>calendar</keyword>
+    <keyword>weather</keyword>
+    <keyword>notifications</keyword>
+    <keyword>volume</keyword>
+    <keyword>wifi</keyword>
+    <keyword>bluetooth</keyword>
+    <keyword>vpn</keyword>
+    <keyword>pomodoro</keyword>
+  </keywords>
+  <branding>
+    <color type="primary" scheme_preference="light">#c4dcf5</color>
+    <color type="primary" scheme_preference="dark">#1d3550</color>
+  </branding>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="2.4.1" date="2026-12-18">
+      <description>
+        <p>Orbit is now Ctrl Space: a new name and icon, and Ctrl+Space opens the popup from any app (on by default, turned off in the settings). Settings and the place on the panel carry over from Orbit.</p>
+      </description>
+    </release>
+    <release version="2.4.0" date="2026-12-17">
+      <description>
+        <p>Each panel icon and tile icon set on its own (off, when active, always) and ordered by dragging on the preview; a right click on a panel icon opens only its card or page, or runs a screenshot, color picker or OCR tile; to-dos in groups and as a tree, with task lists as groups; a scrollable, sortable tasks card; the fullscreen layout keeps clear of a top panel with a dock.</p>
+      </description>
+    </release>
+    <release version="2.3.0" date="2026-12-14">
+      <description>
+        <p>Fullscreen now runs on a direct GPU layer-shell surface with immediate Super-key typing and panel-monitor targeting, audio adds 150% overamplification synced with COSMIC Settings, and search supports left/right and 2D grid arrow navigation.</p>
+      </description>
+    </release>
+    <release version="2.2.9" date="2026-12-11">
+      <description>
+        <p>Clear the updates badge once the updates are installed: opening the popup counts them again instead of waiting up to an hour.</p>
+      </description>
+    </release>
+    <release version="2.2.8" date="2026-12-10">
+      <description>
+        <p>Show every graphics card in the System card, your own time and date at the top of the Clocks card, an optional day of the week and centred clock on the panel, and a Wired tile, with the cable&#x27;s icon on the panel when both cable and Wi-Fi are connected.</p>
+      </description>
+    </release>
+    <release version="2.2.7" date="2026-12-09">
+      <description>
+        <p>Add a tiling page behind the Tiling tile (each workspace&#x27;s tiling, new workspaces, active window hint, gaps, focus follows cursor), animate the weather at 60 fps while the popup is open, and make the cards come in smoothly one after another without leaving the popup.</p>
+      </description>
+    </release>
+    <release version="2.2.6" date="2026-12-09">
+      <description>
+        <p>Fix icons that vanished after the COSMIC 1.12 update (muted microphone, offline network, Wi-Fi QR code, scene eye), mark the picked item with the accent colour, show monitor names in a tooltip again, centre single-line tiles, and add headless drawing tests for every card, page and settings view.</p>
+      </description>
+    </release>
+    <release version="2.2.5" date="2026-12-09">
+      <description>
+        <p>Ensure cargo/vendor exists before git crate copies in Flatpak offline builds.</p>
+      </description>
+    </release>
+    <release version="2.2.4" date="2026-12-09">
+      <description>
+        <p>Fix audio output, input and Bluetooth profile switching (pactl argument order), fall back cleanly on non-socket Wayland FDs, and update dependencies for COSMIC 1.12 and zbus 6.</p>
+      </description>
+    </release>
+    <release version="2.2.3" date="2026-12-08">
+      <description>
+        <p>Fixed a tiny-skia crash (&#x27;Create pixel map&#x27;) when opening the account or power dropdown menus in the popup header by delivering frost blur updates asynchronously outside RedrawRequested.</p>
+      </description>
+    </release>
+    <release version="2.2.2" date="2026-12-08">
+      <description>
+        <p>Performance, UI polish and security hardening: smoother frame cadence tuned for software and GPU rendering, background non-blocking saves, cached icons/SVGs/timezones/moon phases, single-pass search and off-UI audio/sysfs parsing; standardized full-width collapsible card headers with COSMIC accent button hover across all cards and an always-visible Clear All button in Notifications; and security hardening covering atomic O_CREAT|O_EXCL config writes, unique D-Bus owner verification with cryptographic portal tokens, direct desktop app launching without sh -c, and stricter URL/path/clipboard/git/curl validation.</p>
+      </description>
+    </release>
+    <release version="2.2.1" date="2026-12-07">
+      <description>
+        <p>Recent files card upgrades: responsive 1–5 column thumbnail grid with direct image previews and Freedesktop thumbnail cache lookup, collapsible header matching other cards, and a Grid/Rows view selector in Settings.</p>
+      </description>
+    </release>
+    <release version="2.2.0" date="2026-12-07">
+      <description>
+        <p>Unified Profiles page with 4 built-in starter layouts (Minimal, Everyday, Focus, Dashboard) and saved Popup/Desktop profiles with one-click restore; offline opt-in Recent files card for recent user documents, downloads and screenshots; redesigned card-first Popup and localized Desktop settings with categorized filterable card pickers, cleaner Panel, Weather, Calendar and AI usage subpages; and in-card layout, clipping, slider alignment and timezone fixes.</p>
+      </description>
+    </release>
+    <release version="2.1.0" date="2026-12-07">
+      <description>
+        <p>Open windows card with live Wayland thumbnails, close buttons and per-column 1 to 5 items-per-row widths; Start Menu launcher search across open windows, installed applications, quick commands, calculator and settings with full keyboard navigation and optional Super key binding; native Wayland text and image clipboard history with multi-column image layout and password-manager filtering; new cards for Git projects, Uptime and ping, Backups and snapshots, Tailscale, Home Assistant LAN control and daily Habits; Screen OCR tile, 20-20-20 eye-care reminders, extended automatic Scenes and named Desktop Widget profiles.</p>
+      </description>
+    </release>
+    <release version="2.0.2" date="2026-12-04">
+      <description>
+        <p>The weather card keeps its size while another place is read, with a spinner, and the calendar always shows six weeks: neither jumps any more when turned.</p>
+      </description>
+    </release>
+    <release version="2.0.1" date="2026-12-03">
+      <description>
+        <p>More ways for the cards to come in (from the panel, from both sides, diagonally, a column at a time), with an optional bounce, each drawn in the settings; the wheel scrolls a long popup instead of turning months and sliders on the way, while a sideways wheel or Shift still reaches the card; the popup no longer closes at once when clicked just as the pointer arrives; new screenshots and animated demos of the cards.</p>
+      </description>
+    </release>
+    <release version="2.0.0" date="2026-12-03">
+      <description>
+        <p>Desktop widgets (--widgets daemon): pin any card onto your desktop as auto-height Masonry stacks with COSMIC panel and dock awareness, drag-and-drop Layout Editor, Background/Top/Overlay layers with optional click-through, Desktop-only vs Desktop + Popup split, and per-card panel-bar visibility toggles; card entrance animation styles (Rising, From the side, Together) and left side-panel mode across all 76 locales; migrated jiff to 1.0 and updated dependencies.</p>
+      </description>
+    </release>
+    <release version="1.6.1" date="2026-12-02">
+      <description>
+        <p>Smarter calculator and search (base and timezone conversions, implicit multiplication, speed and area units, quick timers and alarms, multi-word matching); flexible timer durations, weekday alarms and 5-minute alarm snooze; customizable Pomodoro presets; note checklist counter, star syntax and clear completed; new scene triggers; multi-distro update counting; script card ANSI stripping, copy rows and status dots; SSH config comments and custom ports; 2FA code copy on notifications; system swap, uptime, load average and high disk warnings.</p>
+      </description>
+    </release>
+    <release version="1.6.0" date="2026-12-02">
+      <description>
+        <p>Popup pages laid out like COSMIC&#x27;s own applets, with account and power menus in the header; frost behind the islands only; notifications kept and laid out as in COSMIC&#x27;s; a compact popup that folds the other cards into one line; the tiles&#x27; settings on pages of their own, and cards that follow the pointer while moved; panel icons in groups, and the panel clock as COSMIC writes it. Much of it is danielcwtts&#x27;s work.</p>
+      </description>
+    </release>
+    <release version="1.5.0" date="2026-12-02">
+      <description>
+        <p>AI limits with a forecast, a 24-hour curve and Antigravity, in livelier bars; holidays in red, a countdown and a week&#x27;s events in the calendar; network speed, battery time left and a second time zone on the panel; settings search, export and import; a clock that follows COSMIC&#x27;s 12 or 24 hours; and many fixes.</p>
+      </description>
+    </release>
+    <release version="1.4.0" date="2026-12-01">
+      <description>
+        <p>Scenes, a phone card, script cards and alarms; weather alerts, air quality, pollen and several places; the calendar&#x27;s agenda; type to search and work out sums; a keyboard shortcut; and many small animations and fixes.</p>
+      </description>
+    </release>
+    <release version="1.3.1" date="2026-12-01">
+      <description>
+        <p>New screenshots, with the settings window, and the store listing describing it.</p>
+      </description>
+    </release>
+    <release version="1.3.0" date="2026-12-01">
+      <description>
+        <p>Settings in a window of their own, with tiles editing and Claude Code setup; smoother opening without resizes; COSMIC&#x27;s own battery icon; the weather&#x27;s sky behind the whole card.</p>
+      </description>
+    </release>
+    <release version="1.2.2" date="2026-11-30">
+      <description>
+        <p>Smoother, lighter popup: no monitor probing when it opens (it stalled the whole screen), nothing read for cards that are hidden, and steadier animations.</p>
+      </description>
+    </release>
+    <release version="1.2.1" date="2026-11-30">
+      <description>
+        <p>New screenshots, nothing private in previews, and a fix for leftover pactl processes filling up the sound server.</p>
+      </description>
+    </release>
+    <release version="1.2.0" date="2026-11-30">
+      <description>
+        <p>Weather forecast after clock-weather-card and hourly-weather, animations across the popup, each card&#x27;s settings on its own page, Bluetooth pairing, and a fix for endless audio reads on non-English systems.</p>
+      </description>
+    </release>
+    <release version="1.1.0" date="2026-11-23">
+      <description>
+        <p>AI usage card and panel meter (read locally, no API calls), tooltips on every panel icon, settings regrouped, review fixes</p>
+      </description>
+    </release>
+    <release version="1.0.1" date="2026-11-17">
+      <description>
+        <p>Fixes from review (services actions, SSH includes, confirmations, privacy), encrypted drives, stopping a mirror.</p>
+      </description>
+    </release>
+    <release version="1.0.0" date="2026-11-17">
+      <description>
+        <p>First stable release: SSH quick connect, open ports, virtual machines and the busiest processes join the Docker and services cards.</p>
+      </description>
+    </release>
+    <release version="0.9.0" date="2026-11-17">
+      <description>
+        <p>Docker card (stacks, services, logs, shells, start/stop/restart) and a systemd services card.</p>
+      </description>
+    </release>
+    <release version="0.8.0" date="2026-11-16">
+      <description>
+        <p>Displays, drives, network details with Wi-Fi QR, monitor brightness, quick to-dos and events, a note card, seeking, new screenshots and more.</p>
+      </description>
+    </release>
+    <release version="0.7.0" date="2026-11-13">
+      <description>
+        <p>Your own tiles, DNS switching, Game Mode, charge limit, panel badges, --check, and a clearer settings page.</p>
+      </description>
+    </release>
+    <release version="0.6.1" date="2026-11-12">
+      <description>
+        <p>Developer name, more links and keywords in the store listing.</p>
+      </description>
+    </release>
+    <release version="0.6.0" date="2026-11-10">
+      <description>
+        <p>System, Tasks and Clocks cards, a tabbed editor, weather hours and days to choose, and native spacing from the interface density.</p>
+      </description>
+    </release>
+    <release version="0.5.0" date="2026-11-08">
+      <description>
+        <p>Keyboard layout tile, hourly weather forecast, and sideways touchpad swipes in the popup.</p>
+      </description>
+    </release>
+    <release version="0.4.1" date="2026-11-08">
+      <description>
+        <p>Keyboard layout tile, hourly weather forecast, and sideways touchpad swipes in the popup.</p>
+      </description>
+    </release>
+    <release version="0.4.0" date="2026-11-06">
+      <description>
+        <p>Columns, a sound card, and fixed (null) audio device names.</p>
+      </description>
+    </release>
+    <release version="0.3.1" date="2026-11-04">
+      <description>
+        <p>Listed under Applets in the COSMIC Store.</p>
+      </description>
+    </release>
+    <release version="0.3.0" date="2026-10-30">
+      <description>
+        <p>Renamed to cosmic-ext-applet-ctrl-space for the COSMIC trademark policy.</p>
+      </description>
+    </release>
+    <release version="0.2.2" date="2026-10-30">
+      <description>
+        <p>Events from synced calendars, all-day events on their own days.</p>
+      </description>
+    </release>
+    <release version="0.2.1" date="2026-10-30">
+      <description>
+        <p>Calendar events from synced accounts.</p>
+      </description>
+    </release>
+    <release version="0.2.0" date="2026-10-30">
+      <description>
+        <p>Weather, a notification center, per-app volumes, a pomodoro timer, a hotspot tile, updates and peripheral batteries; join video meetings from the calendar; the popup's parts can be hidden and reordered; 76 languages, with dates in the region's format; many fixes.</p>
+      </description>
+    </release>
+    <release version="0.1.1" date="2026-10-29">
+      <description>
+        <p>Cover art in the media island, calendar days in the text color, screenshots.</p>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-10-29">
+      <description>
+        <p>First release.</p>
+      </description>
+    </release>
+  </releases>
+</component>

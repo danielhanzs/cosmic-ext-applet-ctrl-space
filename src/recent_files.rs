@@ -740,7 +740,7 @@ async fn scan_flatpak(prefs: &RecentFilesPrefs) -> ScanReport {
     report
 }
 
-/// Async entry point called by Orbit's popup/widgets when the card is visible.
+/// Async entry point called by Ctrl Space's popup/widgets when the card is visible.
 pub async fn scan(prefs: RecentFilesPrefs) -> Vec<RecentFile> {
     if !prefs.any_source() {
         return Vec::new();
@@ -817,7 +817,7 @@ pub fn open_folder(path: &str) -> bool {
     true
 }
 
-/// Diagnostic line for `cosmic-ext-applet-orbit --check`.
+/// Diagnostic line for `cosmic-ext-applet-ctrl-space --check`.
 pub async fn check_status(prefs: &RecentFilesPrefs) -> Result<String, String> {
     let report = if crate::host::in_flatpak() {
         scan_flatpak(prefs).await
@@ -842,7 +842,7 @@ pub async fn check_status(prefs: &RecentFilesPrefs) -> Result<String, String> {
     ))
 }
 
-/// Synthetic preview items for `ORBIT_PREVIEW` (never touches real user disk).
+/// Synthetic preview items for `CTRL_SPACE_PREVIEW` (never touches real user disk).
 pub fn preview() -> Vec<RecentFile> {
     let now = jiff::Timestamp::now().as_second();
     vec![
@@ -946,7 +946,7 @@ pub fn freedesktop_thumb_name(canon_path: &Path) -> Option<String> {
     Some(format!("{}.png", md5_hex(uri.as_str().as_bytes())))
 }
 
-/// True for image extensions that Orbit can decode directly without an external tool.
+/// True for image extensions that Ctrl Space can decode directly without an external tool.
 pub fn is_direct_image(name: &str) -> bool {
     let ext = Path::new(name)
         .extension()
@@ -1042,7 +1042,7 @@ pub fn load_thumbs_native(items: &[(String, i64)], home: &Path, cache_home: &Pat
     out
 }
 
-/// Synthetic RGBA thumbnails matching `ORBIT_PREVIEW` screenshot item(s).
+/// Synthetic RGBA thumbnails matching `CTRL_SPACE_PREVIEW` screenshot item(s).
 pub fn sample_thumbs_for(items: &[RecentFile]) -> Vec<((String, i64), image::RgbaImage)> {
     let Some(first) = items.first() else {
         return Vec::new();
@@ -1272,7 +1272,7 @@ XDG_DESKTOP_DIR="$HOME/Asztal"
 
     #[test]
     fn scan_native_merges_dedups_skips_symlinks_and_caps_limit() {
-        let root = std::env::temp_dir().join(format!("orbit-recent-test-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("ctrl-space-recent-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let home = root.join("home");
         let outside = root.join("outside.txt");
@@ -1367,7 +1367,7 @@ XDG_DESKTOP_DIR="$HOME/Asztal"
 
     #[test]
     fn load_thumbs_native_decodes_images_respects_cache_and_rejects_unsafe_paths() {
-        let root = std::env::temp_dir().join(format!("orbit-recent-thumbs-test-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("ctrl-space-recent-thumbs-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let home = root.join("home");
         let cache = root.join("cache");

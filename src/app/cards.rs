@@ -557,9 +557,9 @@ impl App {
             return head;
         }
         let south = self.prefs.weather_place.as_ref().is_some_and(|p| p.latitude < 0.0);
-        // ORBIT_MONTH=1..12 shows another month's (to look at them all).
+        // CTRL_SPACE_MONTH=1..12 shows another month's (to look at them all).
         static OVERRIDE_MONTH: std::sync::LazyLock<Option<i8>> =
-            std::sync::LazyLock::new(|| std::env::var("ORBIT_MONTH").ok().and_then(|m| m.parse().ok()));
+            std::sync::LazyLock::new(|| std::env::var("CTRL_SPACE_MONTH").ok().and_then(|m| m.parse().ok()));
         let month = OVERRIDE_MONTH.unwrap_or(self.now.month());
         let season = sky::Season::of(month, south);
         container(

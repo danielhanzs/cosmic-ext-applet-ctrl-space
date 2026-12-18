@@ -36,7 +36,7 @@ pub async fn record(name: String, stop: tokio::sync::oneshot::Receiver<()>) -> R
         .stderr(std::process::Stdio::piped())
         // Its own group, so SIGINT reaches whatever flatpak puts between.
         .process_group(0);
-    // Ended with Orbit, however it ends, and with SIGINT, not a kill: the
+    // Ended with Ctrl Space, however it ends, and with SIGINT, not a kill: the
     // recorder still finishes the file. No kill_on_drop: SIGKILL would
     // leave a file no player opens.
     // SAFETY: prctl is async-signal-safe, all a pre_exec may call.

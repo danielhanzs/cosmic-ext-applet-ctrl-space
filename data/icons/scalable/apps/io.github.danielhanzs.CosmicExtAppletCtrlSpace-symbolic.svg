@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <g fill="#2e3436">
+    <!-- Ctrl and Space, as two keys -->
+    <path fill-rule="evenodd" d="M2.5 1.5h5A1.5 1.5 0 0 1 9 3v2.5A1.5 1.5 0 0 1 7.5 7h-5A1.5 1.5 0 0 1 1 5.5V3a1.5 1.5 0 0 1 1.5-1.5zM2.5 3v2.5h5V3z"/>
+    <path fill-rule="evenodd" d="M2.5 9h11A1.5 1.5 0 0 1 15 10.5V13a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 13v-2.5A1.5 1.5 0 0 1 2.5 9zm0 1.5V13h11v-2.5z"/>
+    <!-- a moon on its orbit -->
+    <path d="M10.5 1.2A4.8 4.8 0 0 1 15.3 6h-1.2a3.6 3.6 0 0 0-3.6-3.6z"/>
+    <circle cx="13.5" cy="3" r="1.7"/>
+  </g>
+</svg>

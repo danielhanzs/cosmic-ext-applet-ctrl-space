@@ -9,8 +9,8 @@
 //! - Antigravity, while it runs, answers on this computer only (127.0.0.1)
 //!   to the key it leaves for its own tools in `~/.gemini/antigravity/daemon`.
 //! - Claude Code hands them to its status line command; one line in its
-//!   settings keeps a copy for Orbit (see the README):
-//!   `tee ~/.claude/orbit-status.json | <the status line as it was>`.
+//!   settings keeps a copy for Ctrl Space (see the README):
+//!   `tee ~/.claude/ctrl-space-status.json | <the status line as it was>`.
 
 use std::process::Stdio;
 
@@ -18,11 +18,11 @@ use jiff::Timestamp;
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 
-pub const CLAUDE_COMMAND: &str = "umask 077; tee ~/.claude/orbit-status.json >/dev/null";
+pub const CLAUDE_COMMAND: &str = "umask 077; tee ~/.claude/ctrl-space-status.json >/dev/null";
 
 pub const CLAUDE_SNIPPET: &str = r#""statusLine": {
   "type": "command",
-  "command": "umask 077; tee ~/.claude/orbit-status.json >/dev/null"
+  "command": "umask 077; tee ~/.claude/ctrl-space-status.json >/dev/null"
 }"#;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -268,7 +268,7 @@ pub fn sample_curve(percent: f32) -> Vec<f32> {
     (0..POINTS as usize).map(|i| peaks[i / 8] * (i % 8 + 1) as f32 / 8.0).collect()
 }
 
-/// The history as kept from one run to the next, in Orbit's own folder.
+/// The history as kept from one run to the next, in Ctrl Space's own folder.
 pub fn load_history() -> History {
     crate::config::private("usage-history.json").and_then(|path| std::fs::read(path).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
@@ -331,7 +331,7 @@ fn claude_settings_state(raw: &str) -> ClaudeStatus {
         return ClaudeStatus::NeedsSetup { has_existing_status_line: false };
     };
     match val["statusLine"]["command"].as_str() {
-        Some(cmd) if cmd.contains("orbit-status.json") => ClaudeStatus::Configured,
+        Some(cmd) if cmd.contains("ctrl-space-status.json") || cmd.contains(LEGACY_STATUS) => ClaudeStatus::Configured,
         Some(cmd) if !cmd.trim().is_empty() => ClaudeStatus::NeedsSetup { has_existing_status_line: true },
         _ => ClaudeStatus::NeedsSetup { has_existing_status_line: false },
     }
@@ -350,7 +350,7 @@ async fn probe_codex() -> CodexStatus {
     }
 }
 
-/// Safely adds or wraps Orbit's status line copy command in `~/.claude/settings.json`.
+/// Safely adds or wraps Ctrl Space's status line copy command in `~/.claude/settings.json`.
 pub async fn setup_claude() -> Result<(), String> {
     // Told apart: no file yet, and a file that couldn't be read (no right to,
     // or too slow), which must never be taken for none and written over.
@@ -388,13 +388,13 @@ fn patch_claude_settings(existing: Option<&str>) -> Result<String, String> {
                 return Err(format!("Unsupported statusLine type \"{kind}\" in ~/.claude/settings.json; add the snippet manually."));
             }
             let cmd = sl.get("command").and_then(Value::as_str).unwrap_or("").trim().to_string();
-            if !cmd.contains("orbit-status.json") {
+            if !cmd.contains("ctrl-space-status.json") && !cmd.contains(LEGACY_STATUS) {
                 let next_cmd = if cmd.is_empty() {
                     CLAUDE_COMMAND.to_string()
                 } else if !cmd.contains([';', '&', '|', '\n']) {
-                    format!("umask 077; tee ~/.claude/orbit-status.json | {cmd}")
+                    format!("umask 077; tee ~/.claude/ctrl-space-status.json | {cmd}")
                 } else {
-                    format!("umask 077; tee ~/.claude/orbit-status.json | ( {cmd} )")
+                    format!("umask 077; tee ~/.claude/ctrl-space-status.json | ( {cmd} )")
                 };
                 sl.insert("type".into(), Value::String("command".into()));
                 sl.insert("command".into(), Value::String(next_cmd));
@@ -412,7 +412,7 @@ fn patch_claude_settings(existing: Option<&str>) -> Result<String, String> {
 async fn write_claude_settings(content: &str) -> Result<(), String> {
     // Into the file a link points to (dotfiles), not over the link; next to
     // it first, then moved in whole.
-    let script = r#"mkdir -p "$HOME/.claude" && f=$(readlink -f "$HOME/.claude/settings.json") && tmp=$(mktemp "$f.orbit.XXXXXX") && { cat > "$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "$f" || { rm -f "$tmp"; exit 1; }; }"#;
+    let script = r#"mkdir -p "$HOME/.claude" && f=$(readlink -f "$HOME/.claude/settings.json") && tmp=$(mktemp "$f.ctrl-space.XXXXXX") && { cat > "$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "$f" || { rm -f "$tmp"; exit 1; }; }"#;
     let mut child = crate::host::command("sh")
         .args(["-c", script])
         .stdin(Stdio::piped())
@@ -450,8 +450,15 @@ fn title(word: &str) -> String {
 
 // ---------------------------------------------------------------- Claude
 
+/// The copy a status line set up while the app was called Orbit still makes.
+const LEGACY_STATUS: &str = "orbit-status.json";
+
 async fn claude() -> Option<Provider> {
-    let status = home(r#"test -f "$HOME/$1" && head -c 65536 "$HOME/$1""#, ".claude/orbit-status.json").await?;
+    let read = r#"test -f "$HOME/$1" && head -c 65536 "$HOME/$1""#;
+    let status = match home(read, ".claude/ctrl-space-status.json").await {
+        Some(status) => status,
+        None => home(read, &format!(".claude/{LEGACY_STATUS}")).await?,
+    };
     let status: Value = serde_json::from_str(&status).ok()?;
     Some(Provider { name: "Claude", limits: claude_limits(&status["rate_limits"]) })
 }
@@ -733,7 +740,7 @@ mod tests {
     #[test]
     fn finds_the_last_codex_limits() {
         // Sessions as Codex keeps them, the newest two without limits.
-        let home = std::env::temp_dir().join(format!("orbit test codex {}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("ctrl-space test codex {}", std::process::id()));
         let day = home.join(".codex/sessions/2026/01/02");
         std::fs::create_dir_all(&day).unwrap();
         let told = |n: u32| format!(r#"{{"timestamp":"2026-01-02T00:00:00Z","payload":{{"rate_limits":{{"primary":{{"used_percent":{n}}}}}}}}}"#);
@@ -807,20 +814,20 @@ mod tests {
         )
         .unwrap();
         assert_eq!(simple["statusLine"]["padding"], 0);
-        assert_eq!(simple["statusLine"]["command"], "umask 077; tee ~/.claude/orbit-status.json | my-status");
+        assert_eq!(simple["statusLine"]["command"], "umask 077; tee ~/.claude/ctrl-space-status.json | my-status");
 
         let compound: Value = serde_json::from_str(
             &patch_claude_settings(Some(r#"{"statusLine":{"type":"command","command":"foo && bar"}}"#)).unwrap(),
         )
         .unwrap();
-        assert_eq!(compound["statusLine"]["command"], "umask 077; tee ~/.claude/orbit-status.json | ( foo && bar )");
+        assert_eq!(compound["statusLine"]["command"], "umask 077; tee ~/.claude/ctrl-space-status.json | ( foo && bar )");
 
         let already: Value = serde_json::from_str(
-            &patch_claude_settings(Some(r#"{"statusLine":{"type":"command","command":"tee ~/.claude/orbit-status.json | my-status"}}"#))
+            &patch_claude_settings(Some(r#"{"statusLine":{"type":"command","command":"tee ~/.claude/ctrl-space-status.json | my-status"}}"#))
                 .unwrap(),
         )
         .unwrap();
-        assert_eq!(already["statusLine"]["command"], "tee ~/.claude/orbit-status.json | my-status");
+        assert_eq!(already["statusLine"]["command"], "tee ~/.claude/ctrl-space-status.json | my-status");
 
         assert!(patch_claude_settings(Some("{bad json")).is_err());
         assert!(patch_claude_settings(Some(r#"{"statusLine":{"type":"script","command":"x"}}"#)).is_err());
@@ -829,7 +836,7 @@ mod tests {
     #[test]
     fn classifies_claude_settings_state() {
         assert_eq!(
-            claude_settings_state(r#"{"statusLine":{"type":"command","command":"umask 077; tee ~/.claude/orbit-status.json >/dev/null"}}"#),
+            claude_settings_state(r#"{"statusLine":{"type":"command","command":"umask 077; tee ~/.claude/ctrl-space-status.json >/dev/null"}}"#),
             ClaudeStatus::Configured
         );
         assert_eq!(

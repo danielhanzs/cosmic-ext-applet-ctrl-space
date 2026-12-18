@@ -296,13 +296,13 @@ mod tests {
     #[tokio::test]
     async fn covers_are_regular_small_files() {
         assert!(super::read_cover("/dev/zero".into()).await.is_none());
-        let dir0 = std::env::temp_dir().join(format!("orbit-fifo-{}", std::process::id()));
+        let dir0 = std::env::temp_dir().join(format!("ctrl-space-fifo-{}", std::process::id()));
         std::fs::create_dir_all(&dir0).unwrap();
         let fifo = dir0.join("cover.jpg");
         assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
         assert!(super::read_cover(fifo).await.is_none(), "a FIFO is not a cover");
         std::fs::remove_dir_all(dir0).unwrap();
-        let dir = std::env::temp_dir().join(format!("orbit-cover-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ctrl-space-cover-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let small = dir.join("cover.jpg");
         std::fs::write(&small, b"jpeg").unwrap();

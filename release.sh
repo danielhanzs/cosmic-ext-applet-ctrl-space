@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Release Orbit: bump the version, refresh the Flatpak's crate list, test,
+# Release Ctrl Space: bump the version, refresh the Flatpak's crate list, test,
 # commit, tag, push, and update the COSMIC Flatpak repository.
 #
 #   ./release.sh 0.2.1 "What changed, in one or two sentences."
 #   ./release.sh --dry-run 0.2.1 "..."     # checks and shows, changes nothing
-#   FLATPAK_BRANCH=cosmic-ext-applet-orbit-v0.2.0 ./release.sh 0.2.1 "..."
+#   FLATPAK_BRANCH=cosmic-ext-applet-ctrl-space-v0.2.0 ./release.sh 0.2.1 "..."
 #                                          # updates that branch's open pull request
 #
 # Pushes with your own git/SSH setup. Needs: git, cargo, python3 (with venv),
@@ -12,7 +12,7 @@
 # (../cosmic-flatpak), or COSMIC_FLATPAK=/path/to/it.
 set -euo pipefail
 
-ID=io.github.danielhanzs.CosmicExtAppletOrbit
+ID=io.github.danielhanzs.CosmicExtAppletCtrlSpace
 UPSTREAM=https://github.com/pop-os/cosmic-flatpak.git
 GENERATOR=https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/master/cargo/flatpak-cargo-generator.py
 
@@ -84,7 +84,7 @@ if f'version="{version}"' not in text:
     )
     text = text.replace("  <releases>\n", "  <releases>\n" + release, 1)
 # Screenshots as they are at this release.
-text = re.sub(r"(cosmic-ext-applet-orbit/)(?:main|v[0-9.]+)(/data/screenshots)", rf"\g<1>{tag}\2", text)
+text = re.sub(r"(cosmic-ext-applet-ctrl-space/)(?:main|v[0-9.]+)(/data/screenshots)", rf"\g<1>{tag}\2", text)
 open(path, "w").write(text)
 manifest = f"flatpak/{app}.json"
 data = json.load(open(manifest))
@@ -114,7 +114,7 @@ cargo test --release --quiet
 say "Committing, tagging and pushing $tag"
 run git add -A
 run git commit -q -m "Release $version" -m "$notes"
-run git tag -a "$tag" -m "Orbit $version"
+run git tag -a "$tag" -m "Ctrl Space $version"
 run git push origin main "$tag"
 commit="$(git rev-parse HEAD)"
 
@@ -129,11 +129,11 @@ if [ -n "${FLATPAK_BRANCH:-}" ]; then
     branch="$FLATPAK_BRANCH"
 elif git cat-file -e "upstream/master:app/$ID/$ID.json" 2>/dev/null; then
     # Already in: an update, on a branch of its own.
-    branch="cosmic-ext-applet-orbit-$tag"
+    branch="cosmic-ext-applet-ctrl-space-$tag"
 else
     # Not in yet: the submission's branch (its pull request's head), made
     # again from upstream as a single commit each time.
-    branch=add-cosmic-orbit
+    branch=add-cosmic-ctrl-space
 fi
 run git checkout -q -B "$branch" upstream/master
 if $dry; then
@@ -159,8 +159,8 @@ fi
 
 owner="$(git remote get-url origin | sed -E 's#.*[:/]([^/]+)/[^/]+(\.git)?$#\1#')"
 say "Done"
-echo "   GitHub release:  https://github.com/danielhanzs/cosmic-ext-applet-orbit/releases/new?tag=$tag"
-if [ "$branch" = add-cosmic-orbit ] || [ -n "${FLATPAK_BRANCH:-}" ]; then
+echo "   GitHub release:  https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/releases/new?tag=$tag"
+if [ "$branch" = add-cosmic-ctrl-space ] || [ -n "${FLATPAK_BRANCH:-}" ]; then
     echo "   Pull request:    an open one from $owner:$branch is updated; if none is open:"
 else
     echo "   Pull request:"

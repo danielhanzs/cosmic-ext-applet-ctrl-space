@@ -80,8 +80,8 @@ pub fn save_later(entries: Vec<Entry>) {
     });
 }
 
-/// The saved images that no entry names any more, removed: once, as Orbit
-/// starts (an image saved and never listed, Orbit ended in between). Not
+/// The saved images that no entry names any more, removed: once, as Ctrl Space
+/// starts (an image saved and never listed, Ctrl Space ended in between). Not
 /// later: a picture just saved isn't in the list yet. Nor with no history
 /// at all: one that didn't read is kept aside, and its pictures with it.
 pub fn tidy(entries: &[Entry]) {
@@ -142,7 +142,7 @@ pub fn sample() -> Vec<Entry> {
             size: Some((960, 540)),
         },
         entry(4, "cargo build --release", false),
-        entry(3, "https://orbit.dhanzs.dev/", false),
+        entry(3, "https://ctrlspace.dhanzs.dev/", false),
         entry(2, "Meeting moved to 14:30, room 4", false),
         entry(1, "hello@example.com", true),
     ]
@@ -435,7 +435,7 @@ fn serve_wayland_image(png_bytes: std::sync::Arc<Vec<u8>>) -> Result<(), String>
     Ok(())
 }
 
-/// Copied text and images as they're copied, also while Orbit's popup is
+/// Copied text and images as they're copied, also while Ctrl Space's popup is
 /// closed, without what password managers flag. From the compositor itself
 /// (`zwlr_data_control_manager_v1`); where it doesn't give this client the
 /// clipboard (a sandboxed one's), the text is asked of the host's
@@ -460,7 +460,7 @@ pub fn subscription() -> cosmic::iced::Subscription<Captured> {
                 return cosmic::iced::futures::future::pending().await;
             }
             // ponytail: two processes started every two seconds for as long as
-            // Orbit runs; `wl-paste --watch` kept running, if that costs.
+            // Ctrl Space runs; `wl-paste --watch` kept running, if that costs.
             let mut last = None;
             loop {
                 tokio::time::sleep(Duration::from_secs(2)).await;

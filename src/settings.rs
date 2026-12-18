@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Orbit's settings, in a window of their own (`--settings`), laid out as
+//! Ctrl Space's settings, in a window of their own (`--settings`), laid out as
 //! COSMIC Settings is: pages down the side, rows of settings in sections.
 //! It shares the settings with the applet through cosmic-config: each
 //! change is written over what is saved there, and the applet takes it up.
@@ -23,10 +23,10 @@ use crate::{
     weather, widgets,
 };
 
-const HOME: &str = "https://github.com/danielhanzs/cosmic-ext-applet-orbit";
-/// Orbit's website (GitHub Pages, from site/).
-const SITE: &str = "https://orbit.dhanzs.dev/";
-/// Where Orbit can be supported, by name.
+const HOME: &str = "https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space";
+/// Ctrl Space's website (GitHub Pages, from site/).
+const SITE: &str = "https://ctrlspace.dhanzs.dev/";
+/// Where Ctrl Space can be supported, by name.
 const SUPPORT: [(&str, &str); 2] = [("GitHub Sponsors", "https://github.com/sponsors/danielhanzs"), ("Ko-fi", "https://ko-fi.com/danielhanzs")];
 /// The weather's places besides the main one, at most.
 const MORE_PLACES: usize = 4;
@@ -211,9 +211,9 @@ pub enum Message {
     Copy(String),
     /// COSMIC Settings, on its keyboard page (the shortcuts are there).
     OpenShortcuts,
-    /// Bind or unbind COSMIC's bare Super key to toggle Orbit.
-    SuperKey(bool),
-    SuperKeyRead,
+    /// Bind or unbind Ctrl+Space to toggle Ctrl Space.
+    CtrlSpace(bool),
+    ShortcutRead,
     /// A tile in the grid taken, moved over another, let go (or clicked:
     /// wide to small and back).
     TileDragStart(usize),
@@ -295,7 +295,7 @@ pub enum Message {
     /// by its place in `INDEX`.
     Search(String),
     Found(usize),
-    /// Orbit's icon on the About page clicked.
+    /// Ctrl Space's icon on the About page clicked.
     Moon,
     /// Drawn again: the moon moved, a check mark went back.
     Frame,
@@ -454,10 +454,10 @@ pub struct Settings {
     desktop_card_filter: String,
     /// What was copied last, and when: its button shows a check mark.
     copied: Option<(String, std::time::Instant)>,
-    /// Whether COSMIC's bare Super key is bound to toggle Orbit (off by default).
-    super_key: bool,
+    /// Whether Ctrl+Space is bound to toggle Ctrl Space (on by default).
+    ctrl_space: bool,
     /// The last try at COSMIC's shortcuts didn't go through.
-    super_key_failed: bool,
+    shortcut_failed: bool,
     /// Clicks on the About page's icon; when its moon set off round it.
     taps: flourish::Taps,
     orbiting: Option<std::time::Instant>,
@@ -1580,9 +1580,9 @@ impl Settings {
         settings::section()
             .title(T.keyboard_shortcut)
             .add(
-                settings::item::builder(T.super_key_orbit)
-                    .description(if self.super_key_failed { T.super_key_failed } else { T.super_key_orbit_hint })
-                    .toggler(self.super_key, Message::SuperKey),
+                settings::item::builder(T.ctrl_space_shortcut)
+                    .description(if self.shortcut_failed { T.shortcut_failed } else { T.ctrl_space_shortcut_hint })
+                    .toggler(self.ctrl_space, Message::CtrlSpace),
             )
             .add(
                 settings::item::builder(T.shortcut_command)
@@ -1749,7 +1749,7 @@ impl Settings {
                     ..Default::default()
                 }
             }));
-        // How its order is set, and back to the one Orbit sets by itself.
+        // How its order is set, and back to the one Ctrl Space sets by itself.
         let mut hint = widget::Row::new().align_y(Alignment::Center).push(text::caption(T.panel_order_hint).width(Length::Fill));
         if !p.panel_order.is_empty() {
             hint = hint.push(button::text(T.native).on_press(set(|p| p.panel_order.clear())));
@@ -3047,7 +3047,7 @@ impl Settings {
                     Some(svg) => icon::icon(icon::from_svg_bytes(svg.into_bytes())).size(96),
                     None => icon::from_name(crate::APP_ID).size(96).icon(),
                 }).on_press(Message::Moon))
-                .push(text::title3("Orbit"))
+                .push(text::title3("Ctrl Space"))
                 .push(text::caption(format!("{} {}", T.version, env!("CARGO_PKG_VERSION"))))
                 .push(text::body(T.about_text).align_x(iced::alignment::Horizontal::Center))
                 .into(),
@@ -3133,8 +3133,8 @@ impl Application for Settings {
             desktop_card_category: CardCategory::Everyday,
             desktop_card_filter: String::new(),
             copied: None,
-            super_key: !crate::config::previewing() && crate::shortcut::super_key_enabled(),
-            super_key_failed: false,
+            ctrl_space: !crate::config::previewing() && crate::shortcut::ctrl_space_enabled(),
+            shortcut_failed: false,
             taps: flourish::Taps::default(),
             orbiting: None,
             suggestions: Vec::new(),
@@ -3454,7 +3454,7 @@ impl Application for Settings {
                     if bytes.len() as u64 > MAX_IMPORT_BYTES {
                         return Err(T.import_failed.to_string());
                     }
-                    // Not text at all: no settings of Orbit's either.
+                    // Not text at all: no settings of Ctrl Space's either.
                     let text = String::from_utf8(bytes).map_err(|_| T.import_failed.to_string())?;
                     Ok(Some((file_shown(&path), text)))
                 };
@@ -3892,22 +3892,22 @@ impl Application for Settings {
             }
             Message::Frame => {}
             Message::OpenShortcuts => crate::host::spawn("cosmic-settings", &["keyboard"]),
-            Message::SuperKey(on) => {
+            Message::CtrlSpace(on) => {
                 if crate::config::previewing() {
-                    self.super_key = on;
+                    self.ctrl_space = on;
                 } else {
-                    let set = crate::shortcut::set_super_key(on);
+                    let set = crate::shortcut::set_ctrl_space(on);
                     if let Err(err) = &set {
-                        tracing::warn!("cannot set Super key shortcut: {err}");
+                        tracing::warn!("cannot set the Ctrl+Space shortcut: {err}");
                     }
                     // Said in the switch's line: it springs back otherwise without a word.
-                    self.super_key_failed = set.is_err();
-                    self.super_key = crate::shortcut::super_key_enabled();
+                    self.shortcut_failed = set.is_err();
+                    self.ctrl_space = crate::shortcut::ctrl_space_enabled();
                 }
             }
             // Back at this window: COSMIC's settings may have given the key to something else.
-            Message::SuperKeyRead if !crate::config::previewing() => self.super_key = crate::shortcut::super_key_enabled(),
-            Message::SuperKeyRead => {}
+            Message::ShortcutRead if !crate::config::previewing() => self.ctrl_space = crate::shortcut::ctrl_space_enabled(),
+            Message::ShortcutRead => {}
             Message::OpenDesktopGrid => widgets::ensure_running(true),
             Message::SetPinTarget(target) => self.pin_target_output = target,
             Message::PinDesktop(section) => {
@@ -3927,7 +3927,7 @@ impl Application for Settings {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        let focused = iced::event::listen_with(|event, _, _| matches!(event, iced::Event::Window(iced::window::Event::Focused)).then_some(Message::SuperKeyRead));
+        let focused = iced::event::listen_with(|event, _, _| matches!(event, iced::Event::Window(iced::window::Event::Focused)).then_some(Message::ShortcutRead));
         let mut changes = Subscription::batch([crate::config::prefs_changes().map(|()| Message::Reload), focused]);
         // Esc ends a search, the field in focus (it takes the key) or not.
         if !self.search.is_empty() {
@@ -4003,7 +4003,7 @@ impl Application for Settings {
             .width(Length::Fill)
             .height(Length::Fill)
             .into();
-        // ORBIT_PREVIEW: a magenta line around the page, to find the window by
+        // CTRL_SPACE_PREVIEW: a magenta line around the page, to find the window by
         // in a screenshot of the whole screen and cut it out.
         if !crate::config::previewing() {
             return page;
@@ -4018,7 +4018,7 @@ impl Application for Settings {
     }
 }
 
-/// "Orbit settings", as the popup's row names it, without its ellipsis.
+/// "Ctrl Space settings", as the popup's row names it, without its ellipsis.
 /// Text to copy (a command, a snippet), in a box, with a Copy button.
 fn copyable(code: String, copied: Option<&(String, std::time::Instant)>) -> Element<'static, Message> {
     let copy = flourish::copy_icon(copied, &code);
@@ -4122,7 +4122,7 @@ static INDEX: std::sync::LazyLock<Vec<Setting>> = std::sync::LazyLock::new(|| {
         (T.shown_for, None, Page::Panel, None),
         (T.meeting_notify, Some(T.meeting_notify_hint), Page::Panel, None),
         (T.keyboard_shortcut, Some(T.shortcut_command), Page::Panel, None),
-        (T.super_key_orbit, Some(T.super_key_orbit_hint), Page::Panel, None),
+        (T.ctrl_space_shortcut, Some(T.ctrl_space_shortcut_hint), Page::Panel, None),
         // ---- Weather card
         (T.city, None, Page::Popup, weather),
         (T.more_places, None, Page::Popup, weather),
@@ -4243,7 +4243,7 @@ async fn pick_file(save: bool) -> Result<Option<std::path::PathBuf>, String> {
     let options = |token: String| {
         let mut options = std::collections::HashMap::from([("handle_token", Variant::from(token))]);
         if save {
-            options.insert("current_name", Variant::from("Orbit-settings.json"));
+            options.insert("current_name", Variant::from("Ctrl Space-settings.json"));
         }
         options
     };
@@ -4262,7 +4262,7 @@ fn file_shown(path: &std::path::Path) -> String {
 }
 
 pub(crate) fn window_title() -> String {
-    T.orbit_settings.trim_end_matches(['…', '.']).trim_end().to_string()
+    T.ctrl_space_settings.trim_end_matches(['…', '.']).trim_end().to_string()
 }
 
 /// What switches a scene on by itself: each a row to change or remove,
@@ -5168,7 +5168,7 @@ pub(crate) fn section_icon(section: Section) -> &'static str {
     }
 }
 
-/// The card's icon handle, using Orbit's own symbolic SVGs where themes lack one.
+/// The card's icon handle, using Ctrl Space's own symbolic SVGs where themes lack one.
 pub(crate) fn section_icon_handle(section: Section) -> icon::Handle {
     match section {
         Section::Git => crate::icons::git(),
@@ -5202,12 +5202,12 @@ fn detail_name(detail: Detail) -> &'static str {
     }
 }
 
-/// Opens the window from the applet: Orbit again, in a process of its own.
+/// Opens the window from the applet: Ctrl Space again, in a process of its own.
 pub fn open(card: Option<&str>) {
     let exe = match std::env::current_exe() {
         // Reinstalled while running: the new one, where the old one was.
         Ok(exe) => std::path::PathBuf::from(exe.to_string_lossy().trim_end_matches(" (deleted)")),
-        Err(err) => return tracing::warn!("cannot find Orbit to open its settings: {err}"),
+        Err(err) => return tracing::warn!("cannot find Ctrl Space to open its settings: {err}"),
     };
     let mut cmd = std::process::Command::new(exe);
     cmd.arg("--settings")
@@ -5434,7 +5434,7 @@ mod tests {
     #[test]
     fn spanish_locales_localize_new_popup_picker_keys() {
         for locale in ["es-ES", "es-419", "es-MX"] {
-            let path = format!("{}/i18n/{locale}/cosmic_ext_applet_orbit.ftl", env!("CARGO_MANIFEST_DIR"));
+            let path = format!("{}/i18n/{locale}/cosmic_ext_applet_ctrl_space.ftl", env!("CARGO_MANIFEST_DIR"));
             let content = std::fs::read_to_string(&path).expect("read spanish locale");
             assert!(content.contains("popup-appearance = Apariencia y comportamiento"), "{locale} missing Spanish popup-appearance");
             assert!(content.contains("cards-choose = Elegir tarjetas"), "{locale} missing Spanish cards-choose");

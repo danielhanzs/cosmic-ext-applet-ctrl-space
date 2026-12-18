@@ -5,7 +5,7 @@
 //! With the theme's frosted applets on, libcosmic asks the compositor to blur
 //! the whole popup surface. With islands, the gaps between them are
 //! transparent, so that blur shows there as a frosted sheet behind them.
-//! Instead, Orbit turns libcosmic's blur off for the popup and asks for a
+//! Instead, Ctrl Space turns libcosmic's blur off for the popup and asks for a
 //! blur region of its own: the shapes of its surfaces, each rounded at the
 //! corners in steps of whole pixels (a region is only rectangles).
 //!

@@ -66,26 +66,30 @@ impl Taps {
     }
 }
 
-const ICON: &str = include_str!("../data/icons/scalable/apps/io.github.danielhanzs.CosmicExtAppletOrbit.svg");
-const MOON: &str = r##"<circle cx="112" cy="74" r="7" fill="#fbbf24"/>"##;
-const RING_BACK: &str = r#"opacity="0.5"/>"#;
+const ICON: &str = include_str!("../data/icons/scalable/apps/io.github.danielhanzs.CosmicExtAppletCtrlSpace.svg");
+const MOON: &str = r##"<g id="moon"><circle cx="114.86" cy="57.16" r="6" fill="#8ff27a" opacity=".5" filter="url(#glow)"/><circle cx="114.86" cy="57.16" r="4.5" fill="#9cf58a"/></g>"##;
+/// The far side of the orbit, behind the keys, and the near side, before them.
+const RING_BACK: &str = r#"stroke-width="2.5" opacity=".5"/>"#;
+const RING_FRONT: &str = r#"stroke="url(#path)" stroke-width="3"/>"#;
 
-/// Orbit's icon with its moon gone round the ring, twice, slow to start and
-/// to stop: behind the planet on the far side, in front on the near, and
-/// back where it sits. None once it's home.
+/// Ctrl Space's icon with its moon gone round the orbit, twice, slow to
+/// start and to stop: behind the keys on the far side, in front on the
+/// near, and back where it sits. None once it's home.
 pub fn orbit(elapsed: Duration) -> Option<String> {
     let p = progress(elapsed, ORBIT)?;
-    // Where the icon draws it: on the ring, an ellipse 58 by 18 around the middle.
-    let home = (10.0_f32 / 18.0).atan2(48.0 / 58.0);
+    // Where the icon draws it: on the orbit, an ellipse 52 by 20 around (66, 64).
+    let home = (-6.84_f32 / 20.0).atan2(48.86 / 52.0);
     let angle = home + 2.0 * TAU * p * p * (3.0 - 2.0 * p);
     let (sin, cos) = angle.sin_cos();
+    let (x, y) = (66.0 + 52.0 * cos, 64.0 + 20.0 * sin);
     // Nearer, bigger.
-    let moon = format!(r##"<circle cx="{:.2}" cy="{:.2}" r="{:.2}" fill="#fbbf24"/>"##, 64.0 + 58.0 * cos, 64.0 + 18.0 * sin, 6.0 + 1.8 * sin);
-    Some(if sin < 0.0 {
-        ICON.replacen(MOON, "", 1).replacen(RING_BACK, &format!("{RING_BACK}{moon}"), 1)
-    } else {
-        ICON.replacen(MOON, &moon, 1)
-    })
+    let r = 4.5 + 1.2 * sin;
+    let moon = format!(
+        r##"<circle cx="{x:.2}" cy="{y:.2}" r="{:.2}" fill="#8ff27a" opacity=".5" filter="url(#glow)"/><circle cx="{x:.2}" cy="{y:.2}" r="{r:.2}" fill="#9cf58a"/>"##,
+        r + 1.5
+    );
+    let at = if sin < 0.0 { RING_BACK } else { RING_FRONT };
+    Some(ICON.replacen(MOON, "", 1).replacen(at, &format!("{at}{moon}"), 1))
 }
 
 #[cfg(test)]
@@ -117,8 +121,12 @@ mod tests {
 
     #[test]
     fn moon_moves_and_comes_home() {
-        assert!(ICON.contains(MOON) && ICON.contains(RING_BACK));
-        assert!(orbit(Duration::ZERO).is_some_and(|svg| svg.matches("<circle").count() == 2));
+        assert!(ICON.contains(MOON) && ICON.contains(RING_BACK) && ICON.contains(RING_FRONT));
+        let moons = |svg: &str| svg.matches(r##"fill="#9cf58a""##).count();
+        assert!(orbit(Duration::ZERO).is_some_and(|svg| moons(&svg) == 1 && !svg.contains(MOON)));
+        // On its way round it goes in front of the keys, and behind them.
+        let sides: Vec<bool> = (0..40).filter_map(|i| orbit(ORBIT * i / 40)).map(|svg| svg.contains(&format!("{RING_FRONT}<circle"))).collect();
+        assert!(sides.contains(&true) && sides.contains(&false));
         assert!(orbit(ORBIT).is_none());
         assert!((bump(Duration::ZERO) - 1.0).abs() < 1e-6 && bump(BUMP) == 1.0);
     }

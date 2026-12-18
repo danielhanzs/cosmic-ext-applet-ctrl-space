@@ -209,7 +209,7 @@ impl App {
         (!hits.is_empty()).then(|| (self.tiles_of(&hits, picked), Look::Padded))
     }
 
-    /// Settings to open: Orbit's (None), or a card's page.
+    /// Settings to open: Ctrl Space's (None), or a card's page.
     pub(super) fn settings_hits(&self) -> Vec<Option<Section>> {
         self.settings_hits_folded(&fold(&self.query))
     }
@@ -221,7 +221,7 @@ impl App {
             .take(3)
             .map(Some)
             .collect();
-        if matches_folded(fq, T.orbit_settings) || matches_folded(fq, T.card_settings) {
+        if matches_folded(fq, T.ctrl_space_settings) || matches_folded(fq, T.card_settings) {
             hits.insert(0, None);
         }
         hits
@@ -498,7 +498,7 @@ impl App {
         let column = hits.iter().copied().enumerate().fold(widget::Column::new().spacing(2), |column, (i, hit)| {
             let (handle, title) = match hit {
                 Some(s) => (crate::settings::section_icon_handle(s), section_name(s)),
-                None => (icons::named("preferences-system-symbolic"), T.orbit_settings),
+                None => (icons::named("preferences-system-symbolic"), T.ctrl_space_settings),
             };
             let subtitle = hit.map(|_| T.card_settings.to_string());
             column.push(self.card_item_styled(

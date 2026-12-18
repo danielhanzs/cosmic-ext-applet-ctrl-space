@@ -209,7 +209,7 @@ async fn open_marked(
         .await?
         .get_managed_objects()
         .await?;
-    // Calendars turned off in Orbit's settings (its own choice; GNOME's
+    // Calendars turned off in Ctrl Space's settings (its own choice; GNOME's
     // and the others' stay as they are).
     let hidden = if kind == "Calendar" { crate::config::Prefs::load_shared().hidden_calendars } else { Vec::new() };
     let mut opened = Vec::new();
@@ -258,7 +258,7 @@ pub(crate) async fn add(kind: &str, method: &str, ics: String) -> zbus::Result<(
 /// source (a fixed one would clash).
 pub(crate) fn new_uid() -> zbus::Result<String> {
     let bytes = crate::host::random::<16>().ok_or_else(|| zbus::Error::Failure("no random source".into()))?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect::<String>() + "@orbit")
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect::<String>() + "@ctrl-space")
 }
 
 /// Text as an iCalendar value: line breaks as "\n", other control
@@ -438,7 +438,7 @@ pub struct Listed {
     pub color: Option<String>,
 }
 
-/// Every calendar shown in GNOME's apps, Orbit's hidden ones too.
+/// Every calendar shown in GNOME's apps, Ctrl Space's hidden ones too.
 pub async fn calendars() -> Vec<Listed> {
     let Ok(conn) = crate::bus::session().await else { return Vec::new() };
     let objects = async {
@@ -808,7 +808,7 @@ mod tests {
     #[test]
     fn escapes_text() {
         assert_eq!(escape("a,b;c\\d\ne"), "a\\,b\\;c\\\\d\\ne");
-        assert_eq!(new_uid().unwrap().len(), 32 + "@orbit".len());
+        assert_eq!(new_uid().unwrap().len(), 32 + "@ctrl-space".len());
         assert_eq!(escape("a\r\nDTSTART:x"), "a\\nDTSTART:x");
     }
 

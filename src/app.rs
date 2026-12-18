@@ -109,9 +109,9 @@ fn fit_column_widths(slots: &[u8], max_total: f32, gap: f32) -> Vec<f32> {
 /// drawn over the cards. One surface has the room in its own padding.
 const GUTTER: f32 = 12.0;
 /// The popup's content: Tab moves the focus within it, not onto the panel's button.
-const POPUP: &str = "orbit-popup";
+const POPUP: &str = "ctrl-space-popup";
 /// Focused when the popup opens from the keyboard shortcut.
-const FIRST_TILE: &str = "orbit-first-tile";
+const FIRST_TILE: &str = "ctrl-space-first-tile";
 /// Between the popup's columns.
 const GAP: f32 = 24.0;
 /// The panel button's name, for `frost::anchor`.
@@ -490,7 +490,7 @@ pub struct App {
     alarms_seen: Option<std::time::SystemTime>,
     /// The copied images' pictures, by file; None: asked for, or not to be read.
     clipboard_thumbs: std::collections::HashMap<String, Option<iced::widget::image::Handle>>,
-    /// A code Orbit copied from a notification: not for the history.
+    /// A code Ctrl Space copied from a notification: not for the history.
     unkept: Option<String>,
     clipboard_query: String,
     clipboard_open: bool,
@@ -619,7 +619,7 @@ pub struct App {
     meetings_told: HashSet<(civil::Time, String)>,
     /// Today's timed meetings currently in progress: start and title.
     meetings_active: HashSet<(civil::Time, String)>,
-    /// Orbit's own notifications with buttons, by id: what they do, and
+    /// Ctrl Space's own notifications with buttons, by id: what they do, and
     /// when sent. Forgotten as they close, or after a day.
     noted: HashMap<u32, (Followup, Instant)>,
     /// Scenes' triggers: what has fired, while running.
@@ -647,7 +647,7 @@ pub struct App {
     hotspot_password: Option<String>,
     /// Updates waiting.
     updates: usize,
-    /// Orbit itself is newer than when it last ran: the line that says so,
+    /// Ctrl Space itself is newer than when it last ran: the line that says so,
     /// on top of the popup until it's dismissed.
     updated: Option<String>,
     /// An app's volume slider being dragged: its index and level.
@@ -1067,7 +1067,7 @@ pub enum Message {
     CheckUpdates,
     Input(String),
     OpenUrl(String),
-    /// The line about Orbit's update put away; true: its release notes opened.
+    /// The line about Ctrl Space's update put away; true: its release notes opened.
     WhatsNew(bool),
     PomodoroToggle,
     PomodoroSkip,
@@ -1103,7 +1103,7 @@ pub enum Message {
     OpenSettings(Option<&'static str>),
     /// The same, on a card's page (from the search).
     OpenCardSettings(Option<Section>),
-    /// Orbit's settings saved: read again.
+    /// Ctrl Space's settings saved: read again.
     PrefsChanged,
     CheckWeather,
     Weather(u64, Option<Weather>),
@@ -1186,7 +1186,7 @@ pub enum Message {
     Recorder(bool),
     /// A recording ended (by when it began): saved, or why not.
     Recorded(Instant, Result<String, String>),
-    /// One of Orbit's notifications sent (its id), and what its buttons do.
+    /// One of Ctrl Space's notifications sent (its id), and what its buttons do.
     Noted(Option<u32>, Followup),
     NoteAnswer(desktop::Answer),
     /// A color picked, "#rrggbb"; None: cancelled.
@@ -1280,7 +1280,7 @@ fn fire(future: impl Future<Output = ()> + Send + 'static) -> app::Task<Message>
     })
 }
 
-/// What a button on one of Orbit's own notifications does.
+/// What a button on one of Ctrl Space's own notifications does.
 #[derive(Clone, Debug)]
 pub enum Followup {
     /// A meeting's link.
@@ -1815,7 +1815,7 @@ impl App {
 
     fn open(&mut self) -> app::Task<Message> {
         // Not kept as left: every card starts folded (here, not at the
-        // closing: the setting may have changed since, or Orbit started anew).
+        // closing: the setting may have changed since, or Ctrl Space started anew).
         self.solo = None;
         let p = &self.prefs;
         if preview().is_none() && !p.remember_open && (p.calendar_open || p.weather_open || p.mixer_open || p.notifications_open || p.recent_files_open) {
@@ -1948,7 +1948,7 @@ impl App {
                 input_zone: None,
                 anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
                 output,
-                namespace: "orbit-fullscreen".into(),
+                namespace: "ctrl-space-fullscreen".into(),
                 margin: IcedMargin::default(),
                 size: None,
                 exclusive_zone: 0,
@@ -1956,7 +1956,7 @@ impl App {
             }));
         } else if let Some(parent) = parent {
             tasks.push(cosmic::surface::surface_task(surface::action::app_popup(
-                // Orbit asks for the blur itself, behind its surfaces only (see
+                // Ctrl Space asks for the blur itself, behind its surfaces only (see
                 // frost.rs). Full screen too: no backdrop, the cards alone.
                 |_: &Self| surface::action::LiveSettings {
                     blur: Some(false),
@@ -1973,7 +1973,7 @@ impl App {
                     // the panel leaves it up when a click lands elsewhere.
                     settings.grab = app.solo.is_some();
                     // COSMIC's anchor is one icon wide, at the button's start.
-                    // Orbit's button holds many, so the popup would sit under the
+                    // Ctrl Space's button holds many, so the popup would sit under the
                     // first. Under the whole button it's centred on all of them,
                     // and slides to the screen's edge when that runs past it.
                     // An icon's own popup: by that icon.
@@ -2328,7 +2328,7 @@ impl App {
             HeaderMenu::Power => (Anchor::BottomRight, Gravity::BottomLeft),
         };
         cosmic::surface::surface_task(surface::action::app_popup(
-            // Its blur is asked for by Orbit, rounded like the menu.
+            // Its blur is asked for by Ctrl Space, rounded like the menu.
             |_: &Self| surface::action::LiveSettings { blur: Some(false), ..Default::default() },
             move |app: &mut Self| SctkPopupSettings {
                 parent,
@@ -2473,11 +2473,11 @@ impl App {
                 widget::tooltip::Position::Bottom,
             )
         });
-        // Orbit's own settings: Orbit's sign with a pencil, so it's not taken
+        // Ctrl Space's own settings: Ctrl Space's sign with a pencil, so it's not taken
         // for COSMIC's gear beside it.
-        let orbit = button::icon(icons::orbit_settings()).class(style::card_button()).padding(8).on_press(Message::OpenSettings(None));
+        let settings = button::icon(icons::ctrl_space_settings()).class(style::card_button()).padding(8).on_press(Message::OpenSettings(None));
         row.push_maybe(grid_btn)
-            .push(widget::tooltip(orbit, text::caption(crate::settings::window_title()), widget::tooltip::Position::Bottom))
+            .push(widget::tooltip(settings, text::caption(crate::settings::window_title()), widget::tooltip::Position::Bottom))
             .push(action("emblem-system-symbolic", Message::Spawn("cosmic-settings", &[])))
             .push(frost::anchor(power, HeaderMenu::Power.anchor()))
             .into()
@@ -2507,7 +2507,7 @@ impl App {
             menu = menu.push(self.item(named(name), label, None, false, Some(message)));
         }
         let body = frost::measured(panel(menu.into(), MENU_WIDTH).padding([8, 0]), id);
-        cosmic::widget::autosize::autosize(body, widget::Id::new("orbit-menu-autosize"))
+        cosmic::widget::autosize::autosize(body, widget::Id::new("ctrl-space-menu-autosize"))
             .limits(Limits::NONE.width(MENU_WIDTH).min_height(1.0).max_height(600.0))
             .into()
     }
@@ -2972,7 +2972,7 @@ impl App {
                 });
             }
         }
-        // Orbit was updated: said once, above everything.
+        // Ctrl Space was updated: said once, above everything.
         if let Some(line) = self.updated.as_deref().filter(|_| !searching) {
             columns[0].insert(0, shape((self.whats_new(line), Look::Padded), col_widths[0], islands, dense));
         }
@@ -3033,7 +3033,7 @@ impl App {
             .into()
     }
 
-    /// "Orbit was updated to 1.5.0", its release notes a click away, and
+    /// "Ctrl Space was updated to 1.5.0", its release notes a click away, and
     /// the cross that puts it away.
     fn whats_new<'a>(&self, line: &'a str) -> Element<'a, Message> {
         widget::Row::new()
@@ -3357,7 +3357,7 @@ impl App {
     }
 
     /// The clock as COSMIC's Date & Time settings have it: 12 or 24 hours,
-    /// and the week's first day, unless Orbit's own settings name one.
+    /// and the week's first day, unless Ctrl Space's own settings name one.
     fn apply_clock(&self) {
         let (military, first) = crate::config::cosmic_clock();
         i18n::set_hours(military);
@@ -4093,21 +4093,21 @@ fn meeting_details(event: &Event) -> String {
     details
 }
 
-/// ORBIT_PREVIEW's options, when set (cached once per process).
+/// CTRL_SPACE_PREVIEW's options, when set (cached once per process).
 fn preview() -> Option<&'static str> {
     // A test is a preview: nothing of the user's read, shown or saved.
     if cfg!(test) {
         return Some("test");
     }
     static PREVIEW: std::sync::LazyLock<Option<String>> =
-        std::sync::LazyLock::new(|| std::env::var("ORBIT_PREVIEW").ok().filter(|v| !v.is_empty()));
+        std::sync::LazyLock::new(|| std::env::var("CTRL_SPACE_PREVIEW").ok().filter(|v| !v.is_empty()));
     PREVIEW.as_deref()
 }
 
-/// The Orbit running.
+/// The Ctrl Space running.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Where a version's release notes are, its number after it.
-const RELEASES: &str = "https://github.com/danielhanzs/cosmic-ext-applet-orbit/releases/tag/v";
+const RELEASES: &str = "https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/releases/tag/v";
 
 /// A section on its own surface (islands), or as part of the one.
 fn shape<'a>((element, look): (Element<'a, Message>, Look), width: f32, islands: bool, dense: bool) -> Element<'a, Message> {
@@ -4669,7 +4669,7 @@ impl cosmic::Application for App {
         tasks.push(run(async {
             Message::NotificationsLoaded(tokio::task::spawn_blocking(notifications::load).await.unwrap_or_default())
         }));
-        // A newer Orbit than ran last says so once; a fresh install has
+        // A newer Ctrl Space than ran last says so once; a fresh install has
         // nothing new to tell. Never in a preview.
         if preview().is_none() {
             match crate::config::Seen::of(&app.prefs.seen_version, VERSION) {
@@ -4678,9 +4678,9 @@ impl cosmic::Application for App {
                 crate::config::Seen::Same => {}
             }
         }
-        // A countdown whose day passed while Orbit wasn't running.
+        // A countdown whose day passed while Ctrl Space wasn't running.
         app.expire_countdown();
-        // ORBIT_PREVIEW=fullscreen,islands,calendar,weather: opens by itself, set
+        // CTRL_SPACE_PREVIEW=fullscreen,islands,calendar,weather: opens by itself, set
         // so for this run only (nothing is saved), for screenshots.
         if let Some(preview) = preview() {
             // Not where the user lives: a capital's weather.
@@ -4849,7 +4849,7 @@ impl cosmic::Application for App {
         Some(cosmic::applet::style())
     }
 
-    // libcosmic turns the popup's blur off as the theme changes (Orbit has
+    // libcosmic turns the popup's blur off as the theme changes (Ctrl Space has
     // it off for libcosmic): the popup asks for its own again once redrawn.
     fn system_theme_update(&mut self, _keys: &[&'static str], _theme: &cosmic::cosmic_theme::Theme) -> app::Task<Message> {
         self.frost_epoch += 1;
@@ -5366,7 +5366,7 @@ impl cosmic::Application for App {
             Message::ClipboardRead(captured) => {
                 let limit = self.prefs.clipboard_limit as usize;
                 match captured {
-                    // A one-time code Orbit itself copied isn't history.
+                    // A one-time code Ctrl Space itself copied isn't history.
                     crate::clipboard::Captured::Text(text) if self.unkept.as_ref() == Some(&text) => {}
                     crate::clipboard::Captured::Text(text) => self.clipboard_change(|list| crate::clipboard::push(list, text, limit)),
                     crate::clipboard::Captured::Image { filename, size, thumb } => {
@@ -7577,7 +7577,7 @@ impl cosmic::Application for App {
             crate::config::changes().map(|()| Message::FlagsChanged),
             // A preview's settings are its own, never read again.
             if preview().is_some() { Subscription::none() } else { crate::config::prefs_changes().map(|()| Message::PrefsChanged) },
-            // A preview leaves passwords to the Orbit on the panel.
+            // A preview leaves passwords to the Ctrl Space on the panel.
             if self.mode_widgets || preview().is_some() { Subscription::none() } else { agent::subscription().map(Message::Secret) },
             if self.mode_widgets || preview().is_some() { Subscription::none() } else { crate::shortcut::subscription().map(|()| Message::Shortcut) },
             if self.mode_widgets { widgets::subscription().map(Message::WidgetIpc) } else { Subscription::none() },
@@ -8110,7 +8110,7 @@ impl cosmic::Application for App {
                 }
             }
         }
-        // Everything set never to show, or nothing going on: Orbit's own
+        // Everything set never to show, or nothing going on: Ctrl Space's own
         // sign, so there's still a button to open the popup with.
         if items.is_empty() {
             items.push((0, icon(&format!("{}-symbolic", crate::APP_ID), Shade::Plain)));
@@ -8232,7 +8232,7 @@ impl cosmic::Application for App {
                         body = body.align_y(iced::alignment::Vertical::Bottom);
                     }
                 }
-                cosmic::widget::autosize::autosize(body, widget::Id::new("orbit-autosize"))
+                cosmic::widget::autosize::autosize(body, widget::Id::new("ctrl-space-autosize"))
                     // No taller than the popup may be, so what's more scrolls.
                     .limits(Limits::NONE.width(width).min_height(1.0).max_height(tallest))
                     .into()

@@ -4,8 +4,8 @@
 #   sudo ./install.sh /usr  -> system wide
 set -e
 prefix="${1:-$HOME/.local}"
-id=io.github.danielhanzs.CosmicExtAppletOrbit
-bin=cosmic-ext-applet-orbit
+id=io.github.danielhanzs.CosmicExtAppletCtrlSpace
+bin=cosmic-ext-applet-ctrl-space
 cd "$(dirname "$0")"
 cargo build --release
 install -Dm0755 "target/release/$bin" "$prefix/bin/$bin"
@@ -14,9 +14,24 @@ sed "s|@bindir@|$prefix/bin|" "data/$id.desktop.in" > "$prefix/share/application
 for icon in data/icons/scalable/apps/*.svg; do install -Dm0644 "$icon" "$prefix/share/icons/hicolor/scalable/apps/$(basename "$icon")"; done
 install -Dm0644 "data/$id.metainfo.xml" "$prefix/share/metainfo/$id.metainfo.xml"
 
+# Up to 2.4 the app was called Orbit: its files go. It moves its own
+# settings over when it first starts as Ctrl Space.
+old_id=io.github.danielhanzs.CosmicExtAppletOrbit
+old_bin=cosmic-ext-applet-orbit
+rm -f "$prefix/bin/$old_bin" "$prefix/share/applications/$old_id.desktop" "$prefix/share/metainfo/$old_id.metainfo.xml" \
+    "$prefix/share/icons/hicolor/scalable/apps/$old_id.svg" "$prefix/share/icons/hicolor/scalable/apps/$old_id-symbolic.svg"
+
 # COSMIC keeps running the old binary until the panel restarts the applet.
 user="${SUDO_USER:-$(id -un)}"
 home=$(getent passwd "$user" | cut -d: -f6)
+# Orbit's place on the panel is given to Ctrl Space. Rewritten in place,
+# so that under sudo the file keeps its owner.
+for list in "$home"/.config/cosmic/com.system76.CosmicPanel*/v1/plugins_*; do
+    if grep -qs "$old_id" "$list"; then
+        renamed=$(sed "s/$old_id/$id/g" "$list") && printf '%s\n' "$renamed" > "$list"
+    fi
+done
+pkill -u "$user" -f "^[^ ]*/$old_bin( |\$)" || true
 # (pgrep -x can't be used: the name is longer than the 15 characters it sees.)
 running() { pgrep -u "$user" -f "^[^ ]*/$bin( |\$)" >/dev/null; }
 # Back within 10 seconds?
@@ -33,7 +48,7 @@ in_panel() { grep -qs "$id" "$home"/.config/cosmic/com.system76.CosmicPanel*/v1/
 
 if pkill -u "$user" -f "^[^ ]*/$bin( |\$)"; then
     # The panel respawns it from the new install. Builds from before
-    # Orbit exited with a code on SIGTERM aren't always respawned, though,
+    # Ctrl Space exited with a code on SIGTERM aren't always respawned, though,
     # so check, and restart the panel itself if it didn't come back.
     if comes_back; then
         echo "Installed and restarted the running applet."
@@ -41,11 +56,11 @@ if pkill -u "$user" -f "^[^ ]*/$bin( |\$)"; then
     fi
     # One started by hand: not the panel's to bring back.
     if ! in_panel; then
-        echo "Installed. Add \"Orbit\" in Settings > Desktop > Panel > Applets."
+        echo "Installed. Add \"Ctrl Space\" in Settings > Desktop > Panel > Applets."
         exit 0
     fi
 elif ! in_panel; then
-    echo "Installed. Add \"Orbit\" in Settings > Desktop > Panel > Applets."
+    echo "Installed. Add \"Ctrl Space\" in Settings > Desktop > Panel > Applets."
     exit 0
 fi
 # Added to the panel but not running: cosmic-session restarts the panel,

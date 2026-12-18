@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.4.1 — 2026-12-18
+
+- **Orbit is now Ctrl Space.** New name, new icon and a new website at
+  [ctrlspace.dhanzs.dev](https://ctrlspace.dhanzs.dev/). The binary is
+  `cosmic-ext-applet-ctrl-space` and the app ID
+  `io.github.danielhanzs.CosmicExtAppletCtrlSpace`. Your settings move over the
+  first time it starts; `./install.sh` also hands Orbit's place on the panel to
+  Ctrl Space and removes Orbit's files.
+- **Ctrl+Space opens the popup**, on by default. What the keys did before is
+  kept, and comes back when it's turned off in the settings. This replaces the
+  *Open with Super key* switch: if Orbit had the Super key, it gets back what
+  it did before.
+- Settings exported from Orbit still import; a Claude Code status line set up
+  by Orbit keeps working.
+
 ## 2.4.0 — 2026-12-17
 
 ### Panel

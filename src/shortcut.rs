@@ -1,27 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The keyboard shortcut: `--toggle` asks the Orbit on the panel, over the
+//! The keyboard shortcut: `--toggle` asks the Ctrl Space on the panel, over the
 //! session bus, to open or close its popup, as a click on its button does.
 
 use cosmic::iced::{Subscription, stream};
 use futures::{SinkExt, StreamExt, channel::mpsc};
 
 /// A name under the app's own, which a Flatpak may own and call.
-const NAME: &str = "io.github.danielhanzs.CosmicExtAppletOrbit.Applet";
-const PATH: &str = "/io/github/danielhanzs/CosmicExtAppletOrbit";
+const NAME: &str = "io.github.danielhanzs.CosmicExtAppletCtrlSpace.Applet";
+const PATH: &str = "/io/github/danielhanzs/CosmicExtAppletCtrlSpace";
 
 struct Applet {
     toggles: mpsc::Sender<()>,
 }
 
-#[zbus::interface(name = "io.github.danielhanzs.CosmicExtAppletOrbit.Applet")]
+#[zbus::interface(name = "io.github.danielhanzs.CosmicExtAppletCtrlSpace.Applet")]
 impl Applet {
     async fn toggle(&mut self) {
         _ = self.toggles.try_send(());
     }
 }
 
-/// Every toggle asked for. cosmic-panel can run one Orbit per screen: the
+/// Every toggle asked for. cosmic-panel can run one Ctrl Space per screen: the
 /// first answers, the others wait in line for the name in case it goes.
 pub fn subscription() -> Subscription<()> {
     Subscription::run(|| {
@@ -45,7 +45,7 @@ pub fn subscription() -> Subscription<()> {
     })
 }
 
-/// `--toggle`: the call, without a window of our own. 1 when no Orbit answers.
+/// `--toggle`: the call, without a window of our own. 1 when no Ctrl Space answers.
 pub fn send() -> i32 {
     let call = async {
         let bus = zbus::Connection::session().await?;
@@ -56,54 +56,90 @@ pub fn send() -> i32 {
     match runtime.block_on(async { tokio::time::timeout(std::time::Duration::from_secs(5), call).await }) {
         Ok(Ok(())) => 0,
         Ok(Err(err)) => {
-            eprintln!("No Orbit on the panel to open: {err}");
+            eprintln!("No Ctrl Space on the panel to open: {err}");
             1
         }
         Err(_) => {
-            eprintln!("Orbit on the panel didn't answer.");
+            eprintln!("Ctrl Space on the panel didn't answer.");
             1
         }
     }
 }
 
-// ---------------------------------------------------------------- Super key
+// ---------------------------------------------------------------- Ctrl+Space
 
-/// Orbit's own toggle, as COSMIC may run it: as installed, and as a Flatpak.
+/// Ctrl Space's own toggle, as COSMIC may run it: as installed, and as a Flatpak.
 fn toggle_commands() -> [String; 2] {
-    ["cosmic-ext-applet-orbit --toggle".to_string(), format!("flatpak run {} --toggle", crate::APP_ID)]
+    ["cosmic-ext-applet-ctrl-space --toggle".to_string(), format!("flatpak run {} --toggle", crate::APP_ID)]
 }
 
-/// Command COSMIC runs to toggle Orbit's popup from a keyboard shortcut.
+/// What the app put on the Super key while it was called Orbit (up to 2.4).
+const ORBIT_COMMANDS: [&str; 2] =
+    ["cosmic-ext-applet-orbit --toggle", "flatpak run io.github.danielhanzs.CosmicExtAppletOrbit --toggle"];
+
+/// Command COSMIC runs to toggle Ctrl Space's popup from a keyboard shortcut.
 pub fn toggle_command() -> String {
     let [installed, flatpak] = toggle_commands();
     if crate::host::in_flatpak() { flatpak } else { installed }
 }
 
-/// What the Super key did before Orbit took it, kept in Orbit's own
-/// folder: put back when the key is given back.
-const KEPT: &str = "super-key";
+/// The binding Ctrl Space puts in COSMIC's custom shortcuts.
+const CTRL_SPACE: &str = "(modifiers: [Ctrl], key: \"space\")";
+
+/// What Ctrl+Space did before Ctrl Space took it, kept in its own folder:
+/// put back when the keys are given back.
+const KEPT: &str = "ctrl-space-key";
+/// What the Super key did before Orbit took it (Orbit's folder, moved here).
+const KEPT_SUPER: &str = "super-key";
+/// There once Ctrl+Space was given to Ctrl Space by default: turned off
+/// after that, it stays off.
+const DEFAULTED: &str = "ctrl-space-default";
+
+const MAX_SHORTCUTS_BYTES: u64 = 256 * 1024;
 
 fn custom_shortcuts_path() -> Option<std::path::PathBuf> {
     crate::host::config_dir().map(|dir| dir.join("cosmic/com.system76.CosmicSettings.Shortcuts/v1/custom"))
 }
 
-/// Whether COSMIC's bare Super key is currently bound to toggle Orbit.
-/// Disabled by default: returns `false` when no custom override exists.
-pub fn super_key_enabled() -> bool {
-    const MAX_SHORTCUTS_BYTES: u64 = 256 * 1024;
+/// Whether COSMIC's Ctrl+Space is currently bound to toggle Ctrl Space.
+pub fn ctrl_space_enabled() -> bool {
     let Some(path) = custom_shortcuts_path() else { return false };
     let Ok(text) = crate::config::read_regular_string(&path, MAX_SHORTCUTS_BYTES) else { return false };
-    has_super_key_orbit(&text)
+    has_own(&text, is_ctrl_space)
 }
 
-/// Binds (or unbinds) COSMIC's bare Super key to Orbit's `--toggle` command
-/// in `com.system76.CosmicSettings.Shortcuts/v1/custom`, preserving all other
-/// custom shortcuts. What the key did before is kept aside, and unbinding
-/// puts it back (nothing kept: COSMIC's own default, `Open Launcher`).
-pub fn set_super_key(enabled: bool) -> Result<(), String> {
-    const MAX_SHORTCUTS_BYTES: u64 = 256 * 1024;
+/// Binds (or unbinds) Ctrl+Space to Ctrl Space's `--toggle` command in
+/// `com.system76.CosmicSettings.Shortcuts/v1/custom`, preserving all other
+/// custom shortcuts. What the keys did before is kept aside, and unbinding
+/// puts it back.
+pub fn set_ctrl_space(enabled: bool) -> Result<(), String> {
+    change(KEPT, |existing, kept| apply(existing, enabled, &toggle_command(), kept, is_ctrl_space, CTRL_SPACE))
+}
+
+/// Once, on the panel: the Super key Orbit took is given back, and
+/// Ctrl+Space is given to Ctrl Space, the default.
+pub fn set_default() {
+    if crate::config::previewing() {
+        return;
+    }
+    let Some(marker) = crate::config::private(DEFAULTED) else { return };
+    if marker.exists() {
+        return;
+    }
+    let done = change(KEPT_SUPER, |existing, kept| apply(existing, false, "", kept, is_bare_super_key, ""))
+        .and_then(|()| set_ctrl_space(true));
+    match done {
+        Ok(()) => _ = crate::config::write_private(&marker, b""),
+        // Tried again at the next start.
+        Err(err) => tracing::warn!("cannot give Ctrl+Space to Ctrl Space: {err}"),
+    }
+}
+
+/// COSMIC's custom shortcuts read, changed by `edit` and written back, with
+/// what `edit` sets aside kept in Ctrl Space's own file `kept`.
+fn change(kept: &str, edit: impl Fn(Option<&str>, &str) -> Result<(String, Option<String>), String>) -> Result<(), String> {
     let path = custom_shortcuts_path().ok_or("no COSMIC config directory")?;
-    let kept = crate::config::private(KEPT).ok_or("no folder of Orbit's own")?;
+    let kept = crate::config::private(kept).ok_or("no folder of Ctrl Space's own")?;
     if let Ok(meta) = std::fs::symlink_metadata(&path)
         && meta.file_type().is_symlink()
     {
@@ -119,11 +155,15 @@ pub fn set_super_key(enabled: bool) -> Result<(), String> {
     for _ in 0..3 {
         let existing = read()?;
         let before = crate::config::read_regular_string(&kept, MAX_SHORTCUTS_BYTES).unwrap_or_default();
-        let (updated, aside) = apply_super_key(existing.as_deref(), enabled, &toggle_command(), &before)?;
+        let (updated, aside) = edit(existing.as_deref(), &before)?;
         if read()? != existing {
             continue;
         }
-        // Aside first: what the key did is not to be lost between the two.
+        // Nothing to change: the file is left as it was (or not made at all).
+        if existing.as_deref().and_then(split_map_entries).unwrap_or_default() == split_map_entries(&updated).unwrap_or_default() {
+            return Ok(());
+        }
+        // Aside first: what the keys did is not to be lost between the two.
         if let Some(aside) = aside {
             crate::config::write_private(&kept, aside.as_bytes()).map_err(|e| e.to_string())?;
         }
@@ -133,31 +173,40 @@ pub fn set_super_key(enabled: bool) -> Result<(), String> {
     Err("COSMIC's shortcuts kept changing".into())
 }
 
-fn has_super_key_orbit(text: &str) -> bool {
-    split_map_entries(text).is_some_and(|entries| entries.iter().any(|(k, v)| is_bare_super_key(k) && is_orbit_toggle(v)))
+/// Whether `text` has Ctrl Space's (or Orbit's) toggle on a binding `is_key` knows.
+fn has_own(text: &str, is_key: fn(&str) -> bool) -> bool {
+    split_map_entries(text).is_some_and(|entries| entries.iter().any(|(k, v)| is_key(k) && is_own_toggle(v)))
 }
 
-/// COSMIC's custom shortcuts with the bare Super key given to Orbit (`cmd`),
-/// or given back. With them, when the key is taken: what was on it, to keep
-/// aside. `kept` is that, when the key is given back.
-fn apply_super_key(existing: Option<&str>, enabled: bool, cmd: &str, kept: &str) -> Result<(String, Option<String>), String> {
+/// COSMIC's custom shortcuts with the binding `is_key` knows (written as
+/// `key`) given to Ctrl Space (`cmd`), or given back. With them, when the
+/// binding is taken: what was on it, to keep aside. `kept` is that, when
+/// the binding is given back.
+fn apply(
+    existing: Option<&str>,
+    enabled: bool,
+    cmd: &str,
+    kept: &str,
+    is_key: fn(&str) -> bool,
+    key: &str,
+) -> Result<(String, Option<String>), String> {
     let mut entries = match existing {
         Some(text) if !text.trim().is_empty() => split_map_entries(text).ok_or("could not parse COSMIC custom shortcuts")?,
         _ => Vec::new(),
     };
-    let ours = |(k, v): &(String, String)| is_bare_super_key(k) && is_orbit_toggle(v);
+    let ours = |(k, v): &(String, String)| is_key(k) && is_own_toggle(v);
     let had = entries.iter().any(ours);
     let mut aside = None;
     if enabled && !had {
-        let (before, rest): (Vec<_>, Vec<_>) = entries.into_iter().partition(|(k, _)| is_bare_super_key(k));
+        let (before, rest): (Vec<_>, Vec<_>) = entries.into_iter().partition(|(k, _)| is_key(k));
         aside = Some(emit(&before));
         entries = rest;
-        entries.push(("(modifiers: [Super])".to_string(), format!("Spawn({cmd:?})")));
+        entries.push((key.to_string(), format!("Spawn({cmd:?})")));
     } else if !enabled && had {
         entries.retain(|entry| !ours(entry));
         // Back to what had it, unless COSMIC's settings gave it to something since.
-        if !entries.iter().any(|(k, _)| is_bare_super_key(k)) {
-            entries.extend(split_map_entries(kept).unwrap_or_default().into_iter().filter(|(k, _)| is_bare_super_key(k)));
+        if !entries.iter().any(|(k, _)| is_key(k)) {
+            entries.extend(split_map_entries(kept).unwrap_or_default().into_iter().filter(|(k, _)| is_key(k)));
         }
     }
     Ok((emit(&entries), aside))
@@ -255,37 +304,52 @@ fn strip_comments(s: &str) -> String {
     out
 }
 
-/// True when a RON `Binding` key represents the bare `Super` key (no `key` or `keycode`, only `Super` modifier).
-fn is_bare_super_key(key: &str) -> bool {
-    let Some(fields) = key.trim().strip_prefix('(').and_then(|s| s.strip_suffix(')')).and_then(|inner| split_top(inner, b',')) else {
-        return false;
-    };
-    let mut only_super = false;
+/// The fields of a RON `Binding` key, `description` left out. None: not one.
+fn binding_fields(key: &str) -> Option<Vec<(String, String)>> {
+    let fields = key.trim().strip_prefix('(').and_then(|s| s.strip_suffix(')')).and_then(|inner| split_top(inner, b','))?;
+    let mut out = Vec::new();
     for field in fields.iter().map(|field| field.trim()).filter(|field| !field.is_empty()) {
-        let Some((name, value)) = field.split_once(':') else { return false };
+        let (name, value) = field.split_once(':')?;
         let value: String = value.chars().filter(|c| !c.is_whitespace()).collect();
         match name.trim() {
-            "modifiers" if matches!(value.as_str(), "[Super]" | "[Super,]") => only_super = true,
-            "key" | "keycode" if value == "None" => {}
             "description" => {}
-            _ => return false,
+            // No key is no key.
+            "key" | "keycode" if value == "None" => {}
+            name => out.push((name.to_string(), value.trim_end_matches(',').to_string())),
         }
     }
-    only_super
+    Some(out)
 }
 
-/// Orbit's own entry: one of its two commands and nothing else. A command
-/// of the user's that happens to toggle Orbit too is theirs, and stays.
-fn is_orbit_toggle(value: &str) -> bool {
+/// True when a RON `Binding` key is Ctrl and Space alone.
+fn is_ctrl_space(key: &str) -> bool {
+    let Some(mut fields) = binding_fields(key) else { return false };
+    fields.sort();
+    matches!(fields.as_slice(), [(k, space), (m, mods)]
+        if k == "key" && space.eq_ignore_ascii_case("\"space\"") && m == "modifiers" && matches!(mods.as_str(), "[Ctrl]" | "[Ctrl,]"))
+}
+
+/// True when a RON `Binding` key is the bare `Super` key (no key, only the `Super` modifier).
+fn is_bare_super_key(key: &str) -> bool {
+    binding_fields(key).is_some_and(|fields| {
+        matches!(fields.as_slice(), [(m, mods)] if m == "modifiers" && matches!(mods.as_str(), "[Super]" | "[Super,]"))
+    })
+}
+
+/// Ctrl Space's own entry (or Orbit's, from before the name changed): one
+/// of its commands and nothing else. A command of the user's that happens
+/// to toggle it too is theirs, and stays.
+fn is_own_toggle(value: &str) -> bool {
     let Some(inner) = value.trim().strip_prefix("Spawn(").and_then(|rest| rest.strip_suffix(')')) else { return false };
-    toggle_commands().iter().any(|cmd| inner.trim() == format!("{cmd:?}"))
+    let [installed, flatpak] = toggle_commands();
+    [installed.as_str(), flatpak.as_str(), ORBIT_COMMANDS[0], ORBIT_COMMANDS[1]].iter().any(|cmd| inner.trim() == format!("{cmd:?}"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const CMD: &str = "cosmic-ext-applet-orbit --toggle";
+    const CMD: &str = "cosmic-ext-applet-ctrl-space --toggle";
     const SAMPLE_CUSTOM: &str = r#"{
     (
         modifiers: [
@@ -303,83 +367,111 @@ mod tests {
     ): Spawn("/home/user/.local/bin/profile next"),
     (
         modifiers: [
-            Super,
+            Ctrl,
         ],
-    ): System(Launcher),
+        key: "space",
+    ): Spawn("fcitx5-remote -t"),
 }
 "#;
 
-    #[test]
-    fn disabled_by_default_and_preserves_other_shortcuts() {
-        assert!(!has_super_key_orbit(""));
-        assert!(!has_super_key_orbit("{}\n"));
-        assert!(!has_super_key_orbit(SAMPLE_CUSTOM));
+    fn on(existing: Option<&str>, kept: &str) -> (String, Option<String>) {
+        apply(existing, true, CMD, kept, is_ctrl_space, CTRL_SPACE).unwrap()
+    }
 
-        let (enabled, aside) = apply_super_key(Some(SAMPLE_CUSTOM), true, CMD, "").unwrap();
-        assert!(has_super_key_orbit(&enabled));
+    fn off(existing: &str, kept: &str) -> String {
+        apply(Some(existing), false, CMD, kept, is_ctrl_space, CTRL_SPACE).unwrap().0
+    }
+
+    #[test]
+    fn keys_are_told_apart() {
+        assert!(is_ctrl_space(CTRL_SPACE));
+        assert!(is_ctrl_space("(\n        modifiers: [\n            Ctrl,\n        ],\n        key: \"space\",\n    )"));
+        assert!(is_ctrl_space("(key: \"Space\", modifiers: [Ctrl], description: Some(\"x\"))"));
+        assert!(!is_ctrl_space("(modifiers: [Ctrl, Shift], key: \"space\")"));
+        assert!(!is_ctrl_space("(modifiers: [Super], key: \"space\")"));
+        assert!(!is_ctrl_space("(modifiers: [Ctrl])"));
+        assert!(is_bare_super_key("(modifiers: [Super])"));
+        assert!(is_bare_super_key("(modifiers: [Super,], key: None)"));
+        assert!(!is_bare_super_key("(modifiers: [Super], key: \"v\")"));
+    }
+
+    #[test]
+    fn takes_ctrl_space_and_preserves_other_shortcuts() {
+        assert!(!has_own("", is_ctrl_space));
+        assert!(!has_own("{}\n", is_ctrl_space));
+        assert!(!has_own(SAMPLE_CUSTOM, is_ctrl_space));
+
+        let (enabled, aside) = on(Some(SAMPLE_CUSTOM), "");
+        assert!(has_own(&enabled, is_ctrl_space));
         assert!(enabled.contains(r#"key: "v""#));
         assert!(enabled.contains("clip-keep --toggle"));
         assert!(enabled.contains("/home/user/.local/bin/profile next"));
-        assert!(!enabled.contains("System(Launcher)"));
-        // What the key did is kept aside, and nothing else is.
+        assert!(!enabled.contains("fcitx5-remote"));
+        // What the keys did is kept aside, and nothing else is.
         let aside = aside.unwrap();
-        assert!(aside.contains("System(Launcher)") && !aside.contains("clip-keep"));
+        assert!(aside.contains("fcitx5-remote") && !aside.contains("clip-keep"));
 
         // Enabling twice changes nothing, what's aside included.
-        let (again, aside_again) = apply_super_key(Some(&enabled), true, CMD, &aside).unwrap();
+        let (again, aside_again) = on(Some(&enabled), &aside);
         assert_eq!(again.matches(CMD).count(), 1);
         assert_eq!(aside_again, None);
 
-        // Disabling puts back what the key did, every other shortcut kept.
-        let (disabled, _) = apply_super_key(Some(&enabled), false, CMD, &aside).unwrap();
-        assert!(!has_super_key_orbit(&disabled));
-        assert!(disabled.contains(r#"key: "v""#));
-        assert!(disabled.contains("/home/user/.local/bin/profile next"));
+        // Disabling puts back what the keys did, every other shortcut kept.
+        let disabled = off(&enabled, &aside);
+        assert!(!has_own(&disabled, is_ctrl_space));
         assert_eq!(split_map_entries(&disabled), split_map_entries(SAMPLE_CUSTOM));
     }
 
     #[test]
-    fn the_key_goes_back_to_what_had_it() {
-        let custom = "{\n    (modifiers: [Super]): System(WorkspaceOverview),\n}\n";
-        // Not Orbit's: nothing to turn off.
-        let (kept, _) = apply_super_key(Some(custom), false, CMD, "").unwrap();
-        assert!(kept.contains("System(WorkspaceOverview)"));
+    fn the_keys_go_back_to_what_had_them() {
+        let custom = "{\n    (modifiers: [Ctrl], key: \"space\"): System(Launcher),\n}\n";
+        // Not Ctrl Space's: nothing to turn off.
+        assert!(off(custom, "").contains("System(Launcher)"));
 
-        let (on, aside) = apply_super_key(Some(custom), true, CMD, "").unwrap();
-        assert!(has_super_key_orbit(&on) && !on.contains("WorkspaceOverview"));
+        let (enabled, aside) = on(Some(custom), "");
+        assert!(has_own(&enabled, is_ctrl_space) && !enabled.contains("Launcher"));
         let aside = aside.unwrap();
-        let (off, _) = apply_super_key(Some(&on), false, CMD, &aside).unwrap();
-        assert!(off.contains("System(WorkspaceOverview)") && !off.contains(CMD));
+        let back = off(&enabled, &aside);
+        assert!(back.contains("System(Launcher)") && !back.contains(CMD));
 
         // Given to something else in COSMIC's settings meanwhile: that stays, the old isn't put over it.
-        let since = "{\n    (modifiers: [Super]): System(AppLibrary),\n}\n";
-        let (left, _) = apply_super_key(Some(since), false, CMD, &aside).unwrap();
-        assert!(left.contains("AppLibrary") && !left.contains("WorkspaceOverview"));
+        let since = "{\n    (modifiers: [Ctrl], key: \"space\"): System(AppLibrary),\n}\n";
+        let left = off(since, &aside);
+        assert!(left.contains("AppLibrary") && !left.contains("Launcher"));
 
-        // Only a bare Super comes back from what's aside, whatever else is in it.
+        // Only Ctrl+Space comes back from what's aside, whatever else is in it.
         let odd = "{\n    (modifiers: [Super], key: \"x\"): Spawn(\"anything\"),\n}\n";
-        let (off, _) = apply_super_key(Some(&on), false, CMD, odd).unwrap();
-        assert_eq!(off, "{}\n");
+        assert_eq!(off(&enabled, odd), "{}\n");
     }
 
     #[test]
-    fn a_command_of_the_users_is_not_orbits() {
-        let own = "{\n    (modifiers: [Super]): Spawn(\"sh -c 'cosmic-ext-applet-orbit --toggle; notify-send hi'\"),\n}\n";
-        assert!(!has_super_key_orbit(own));
-        let (kept, _) = apply_super_key(Some(own), false, CMD, "").unwrap();
-        assert!(kept.contains("notify-send hi"));
+    fn orbits_super_key_is_given_back() {
+        let old = "{\n    (modifiers: [Super]): Spawn(\"cosmic-ext-applet-orbit --toggle\"),\n    (modifiers: [Super], key: \"v\"): Spawn(\"clip\"),\n}\n";
+        let kept = "{\n    (modifiers: [Super]): System(WorkspaceOverview),\n}\n";
+        let (back, _) = apply(Some(old), false, "", kept, is_bare_super_key, "").unwrap();
+        assert!(back.contains("WorkspaceOverview") && back.contains("clip") && !back.contains("orbit"));
+        // The Flatpak's too.
+        let flatpak = "{\n    (modifiers: [Super]): Spawn(\"flatpak run io.github.danielhanzs.CosmicExtAppletOrbit --toggle\"),\n}\n";
+        assert_eq!(apply(Some(flatpak), false, "", "", is_bare_super_key, "").unwrap().0, "{}\n");
+    }
+
+    #[test]
+    fn a_command_of_the_users_is_not_ours() {
+        let own = "{\n    (modifiers: [Ctrl], key: \"space\"): Spawn(\"sh -c 'cosmic-ext-applet-ctrl-space --toggle; notify-send hi'\"),\n}\n";
+        assert!(!has_own(own, is_ctrl_space));
+        assert!(off(own, "").contains("notify-send hi"));
         // Not a map, or one cut short: refused, not rewritten.
-        assert!(apply_super_key(Some("nonsense"), true, CMD, "").is_err());
-        assert!(apply_super_key(Some("{\n    (modifiers: [Super]): Spawn(\"open"), true, CMD, "").is_err());
+        assert!(apply(Some("nonsense"), true, CMD, "", is_ctrl_space, CTRL_SPACE).is_err());
+        assert!(apply(Some("{\n    (modifiers: [Ctrl]): Spawn(\"open"), true, CMD, "", is_ctrl_space, CTRL_SPACE).is_err());
     }
 
     #[test]
     fn works_from_empty_or_missing_file_and_flatpak_cmd() {
         let cmd = format!("flatpak run {} --toggle", crate::APP_ID);
-        let (created, aside) = apply_super_key(None, true, &cmd, "").unwrap();
-        assert!(has_super_key_orbit(&created));
+        let (created, aside) = apply(None, true, &cmd, "", is_ctrl_space, CTRL_SPACE).unwrap();
+        assert!(has_own(&created, is_ctrl_space));
         assert_eq!(aside.as_deref(), Some("{}\n"));
-        let (cleared, _) = apply_super_key(Some(&created), false, &cmd, "{}\n").unwrap();
+        let (cleared, _) = apply(Some(&created), false, &cmd, "{}\n", is_ctrl_space, CTRL_SPACE).unwrap();
         assert_eq!(cleared, "{}\n");
     }
 
@@ -390,8 +482,8 @@ mod tests {
     (modifiers: [Super], key: "x"): Spawn("sh -c \"echo a:b,c // d\""), // inline
 }
 "#;
-        let (on, _) = apply_super_key(Some(tricky), true, CMD, "").unwrap();
-        assert!(has_super_key_orbit(&on));
-        assert!(on.contains(r#"Spawn("sh -c \"echo a:b,c // d\"")"#));
+        let (enabled, _) = on(Some(tricky), "");
+        assert!(has_own(&enabled, is_ctrl_space));
+        assert!(enabled.contains(r#"Spawn("sh -c \"echo a:b,c // d\"")"#));
     }
 }

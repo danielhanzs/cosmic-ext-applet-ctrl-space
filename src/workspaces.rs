@@ -746,7 +746,7 @@ pub fn preview_windows() -> Vec<OpenWindow> {
         },
         OpenWindow {
             id: "demo-2".into(),
-            title: "Orbit Docs — Browser".into(),
+            title: "Ctrl Space Docs — Browser".into(),
             app_id: "org.mozilla.firefox".into(),
             active: false,
         },

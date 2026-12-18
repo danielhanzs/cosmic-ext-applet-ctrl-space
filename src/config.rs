@@ -365,7 +365,7 @@ pub enum TaskNode {
     List(String),
 }
 
-/// A group on the to-dos' card: Orbit's own, the task lists know none.
+/// A group on the to-dos' card: Ctrl Space's own, the task lists know none.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct TaskGroup {
@@ -579,7 +579,7 @@ pub struct Prefs {
     pub wifi_badge: WifiBadge,
     /// Tiles of the user's own, each running a command. Not with the rest:
     /// COSMIC's config folder is shared with other Flatpaks that could put
-    /// commands here for Orbit to run on the host. See `custom_path`.
+    /// commands here for Ctrl Space to run on the host. See `custom_path`.
     #[serde(skip)]
     pub custom: Vec<Custom>,
     pub tile_style: TileStyle,
@@ -611,7 +611,7 @@ pub struct Prefs {
     pub weather_hourly: bool,
     pub weather_scenery: Scenery,
     pub calendar_scenery: Scenery,
-    /// Calendars (their EDS uids) Orbit doesn't show.
+    /// Calendars (their EDS uids) Ctrl Space doesn't show.
     pub hidden_calendars: Vec<String>,
     /// The calendar open on the week ahead's events, not the month.
     pub calendar_agenda: bool,
@@ -745,7 +745,7 @@ pub struct Prefs {
     /// A notification as a meeting starts.
     pub meeting_notify: bool,
     pub meeting_ahead: u8,
-    /// Apps whose notifications Orbit neither keeps nor counts, by name.
+    /// Apps whose notifications Ctrl Space neither keeps nor counts, by name.
     pub muted_apps: Vec<String>,
     /// Tiles setting several things at once.
     pub scenes: Vec<Scene>,
@@ -1017,10 +1017,10 @@ fn config() -> Option<Config> {
     Config::new(crate::APP_ID, 1).ok()
 }
 
-/// A preview (`ORBIT_PREVIEW`) shows nothing of the user's and saves
+/// A preview (`CTRL_SPACE_PREVIEW`) shows nothing of the user's and saves
 /// nothing, and so does every test.
 pub fn previewing() -> bool {
-    cfg!(test) || std::env::var_os("ORBIT_PREVIEW").is_some()
+    cfg!(test) || std::env::var_os("CTRL_SPACE_PREVIEW").is_some()
 }
 
 impl Prefs {
@@ -1043,16 +1043,16 @@ impl Prefs {
         prefs
     }
 
-    /// What is saved in COSMIC's config, without what Orbit keeps privately.
+    /// What is saved in COSMIC's config, without what Ctrl Space keeps privately.
     pub fn load_shared() -> Self {
         let Some(c) = config() else { return Self::default() };
         match c.get::<Prefs>("prefs") {
-            // A command found there isn't Orbit's own (see `save`): never run.
+            // A command found there isn't Ctrl Space's own (see `save`): never run.
             Ok(mut prefs) => {
                 prefs.take_commands();
                 return prefs;
             }
-            // Saved but not readable (a newer Orbit's, a hand edit): kept
+            // Saved but not readable (a newer Ctrl Space's, a hand edit): kept
             // aside before the defaults are saved over it.
             Err(err) if err.is_err() => {
                 let saved = config_home().map(|home| home.join("cosmic").join(crate::APP_ID).join("v1").join("prefs"));
@@ -1314,7 +1314,7 @@ impl Prefs {
     }
 
     /// The commands the settings hold themselves, taken out of them; and
-    /// with them what else Orbit acts on unasked (see `OwnCommands`).
+    /// with them what else Ctrl Space acts on unasked (see `OwnCommands`).
     fn take_commands(&mut self) -> OwnCommands {
         let mut own = OwnCommands {
             backup: std::mem::take(&mut self.backup_custom_cmd),
@@ -1648,7 +1648,7 @@ impl Prefs {
 
 /// The commands the settings hold themselves (a scene's, the backups
 /// card's), as kept privately in `commands.json`: scenes by their id. And
-/// what else Orbit acts on by itself, which another app writing COSMIC's
+/// what else Ctrl Space acts on by itself, which another app writing COSMIC's
 /// config could aim: the folders `git` is run in (a repository's own
 /// config names programs for it to run), the addresses the uptime card
 /// asks, and the Home Assistant entity a scene turns on with the token.
@@ -1703,7 +1703,7 @@ pub fn save_commands(prefs: &Prefs) {
     }
 }
 
-/// All that Orbit keeps privately (but the SSH places), put into settings
+/// All that Ctrl Space keeps privately (but the SSH places), put into settings
 /// read from the shared ones: what runs, and what holds a secret.
 pub fn load_private(prefs: &mut Prefs) {
     prefs.custom = load_custom();
@@ -1719,21 +1719,43 @@ pub fn load_own(prefs: &mut Prefs) {
     load_commands(prefs);
 }
 
-/// Where the user's own tiles are kept: Orbit's own config folder, which in
+/// Where the user's own tiles are kept: Ctrl Space's own config folder, which in
 /// the Flatpak is private to it (~/.var/app/<id>/config), unlike COSMIC's.
 fn custom_path() -> Option<std::path::PathBuf> {
     private("custom-tiles.json")
 }
 
-/// A file in Orbit's own config folder (private to it in the Flatpak).
+/// A file in Ctrl Space's own config folder (private to it in the Flatpak).
 pub(crate) fn private(name: &str) -> Option<std::path::PathBuf> {
     Some(config_home()?.join(crate::APP_ID).join(name))
+}
+
+/// The app was called Orbit up to 2.4: its settings, shared and private,
+/// move to the new name's folders once, the first time it starts.
+pub fn move_from_orbit() {
+    const ORBIT: &str = "io.github.danielhanzs.CosmicExtAppletOrbit";
+    if previewing() {
+        return;
+    }
+    // COSMIC's config is the host's in the Flatpak, or the sandbox's.
+    let homes = [config_home(), crate::host::config_dir()];
+    let pairs = homes.iter().flatten().flat_map(|home| {
+        [(home.join("cosmic").join(ORBIT), home.join("cosmic").join(crate::APP_ID)), (home.join(ORBIT), home.join(crate::APP_ID))]
+    });
+    for (old, new) in pairs {
+        if old.is_dir() && !new.exists() {
+            match std::fs::rename(&old, &new) {
+                Ok(()) => tracing::info!("moved Orbit's {} to {}", old.display(), new.display()),
+                Err(err) => tracing::warn!("cannot move Orbit's {}: {err}", old.display()),
+            }
+        }
+    }
 }
 
 fn config_home() -> Option<std::path::PathBuf> {
     // A test's files are in a folder of its own, never the user's.
     if cfg!(test) {
-        return Some(std::env::temp_dir().join(format!("orbit-test-{}", std::process::id())));
+        return Some(std::env::temp_dir().join(format!("ctrl-space-test-{}", std::process::id())));
     }
     std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
@@ -1882,7 +1904,7 @@ pub(crate) fn write_atomic(path: &std::path::Path, bytes: &[u8], private: bool) 
     } else {
         std::fs::create_dir_all(dir)?;
     }
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("orbit");
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("ctrl-space");
     let pid = std::process::id();
     let mut part = None;
     let mut file = None;
@@ -1999,17 +2021,18 @@ pub(crate) fn save_list<T: serde::Serialize>(path: Option<std::path::PathBuf>, l
 /// nor Home Assistant's address and token, nor anything kept elsewhere
 /// (passwords are the keyring's).
 pub fn export(prefs: &Prefs, tiles: &[Custom], scripts: &[ScriptCard]) -> String {
-    let file = serde_json::json!({ "orbit": env!("CARGO_PKG_VERSION"), "prefs": prefs, "tiles": tiles, "scripts": scripts });
+    let file = serde_json::json!({ "ctrl-space": env!("CARGO_PKG_VERSION"), "prefs": prefs, "tiles": tiles, "scripts": scripts });
     serde_json::to_string_pretty(&file).unwrap_or_default()
 }
 
 /// What `export` wrote, read back: all of it, or what's wrong with it.
-/// Every part has to be there: any other JSON isn't Orbit's settings.
+/// Every part has to be there: any other JSON isn't Ctrl Space's settings.
 pub fn import(text: &str) -> Result<(Prefs, Vec<Custom>, Vec<ScriptCard>), String> {
     #[derive(serde::Deserialize)]
     struct File {
-        #[serde(rename = "orbit")]
-        _orbit: String,
+        // Files exported while the app was still called Orbit say "orbit".
+        #[serde(rename = "ctrl-space", alias = "orbit")]
+        _version: String,
         prefs: Prefs,
         tiles: Vec<Custom>,
         scripts: Vec<ScriptCard>,
@@ -2018,7 +2041,7 @@ pub fn import(text: &str) -> Result<(Prefs, Vec<Custom>, Vec<ScriptCard>), Strin
     Ok((file.prefs, file.tiles, file.scripts))
 }
 
-/// Everything in a settings file that Orbit would run on this computer,
+/// Everything in a settings file that Ctrl Space would run on this computer,
 /// each with the name of what runs it: the tiles' commands and status
 /// commands, the script cards' commands (those run by themselves while
 /// the popup is open), the scenes' (run by their triggers too) and the
@@ -2031,7 +2054,7 @@ pub fn commands(prefs: &Prefs, tiles: &[Custom], scripts: &[ScriptCard]) -> Vec<
     let scenes = prefs.scenes.iter().flat_map(|s| [&s.command, &s.ha_entity].map(|did| (s.name.as_str(), did.as_deref().unwrap_or_default())));
     let backup = [(crate::i18n::T.section_backups, prefs.backup_custom_cmd.as_str())];
     // Where git is run and what the uptime card asks: not commands, but a
-    // file's to aim (see `OwnCommands`). Not the folder every Orbit starts with.
+    // file's to aim (see `OwnCommands`). Not the folder every Ctrl Space starts with.
     let roots = prefs.git_roots.iter().filter(|root| *root != GIT_ROOT).map(|root| (crate::i18n::T.section_git, root.as_str()));
     let asked = prefs.uptime_endpoints.iter().map(|e| (crate::i18n::T.section_uptime, e.target.as_str()));
     (tiles.chain(scripts).chain(scenes).chain(backup).chain(roots).chain(asked))
@@ -2073,7 +2096,7 @@ pub fn without_commands(mut prefs: Prefs, now: &Prefs) -> Prefs {
 /// Imported settings put in place of the ones now, saved as the app saves
 /// them; with the file's tiles and script cards (`own`), or without: then
 /// the user's stay as they are. The settings of before are kept first, in
-/// Orbit's own folder, as a file to import back; if that can't be
+/// Ctrl Space's own folder, as a file to import back; if that can't be
 /// written, nothing changes.
 pub fn replace(prefs: Prefs, own: Option<(&[Custom], &[ScriptCard])>) -> Result<(), String> {
     let mut now = Prefs::load_shared();
@@ -2089,7 +2112,7 @@ pub fn replace(prefs: Prefs, own: Option<(&[Custom], &[ScriptCard])>) -> Result<
         }
         None => without_commands(prefs, &now),
     };
-    // Which Orbit ran here last is this computer's to know.
+    // Which Ctrl Space ran here last is this computer's to know.
     prefs.seen_version = now.seen_version;
     // The commands first, as the tiles above.
     save_commands(&prefs);
@@ -2134,7 +2157,7 @@ pub fn changes() -> cosmic::iced::Subscription<()> {
     cosmic::iced::Subscription::run(|| watch(&[DND.0, DARK.0, AMPLIFY_SINK.0, "com.system76.CosmicComp", CLOCK]))
 }
 
-/// Fires when Orbit's settings are saved: by the settings window, or the applet.
+/// Fires when Ctrl Space's settings are saved: by the settings window, or the applet.
 pub fn prefs_changes() -> cosmic::iced::Subscription<()> {
     cosmic::iced::Subscription::run(|| watch(&[crate::APP_ID]))
 }
@@ -2429,18 +2452,20 @@ mod tests {
         ] {
             assert!(import(garbage).is_err(), "{garbage}");
         }
-        // Settings a newer Orbit added are left out, the rest read.
-        let newer = r#"{"orbit": "9.0.0", "prefs": {"dense": true, "not_yet": 1}, "tiles": [], "scripts": []}"#;
+        // Settings a newer Ctrl Space added are left out, the rest read.
+        let newer = r#"{"ctrl-space": "9.0.0", "prefs": {"dense": true, "not_yet": 1}, "tiles": [], "scripts": []}"#;
         assert!(import(newer).unwrap().0.dense);
+        // And a file exported while the app was called Orbit.
+        assert!(import(r#"{"orbit": "2.4.0", "prefs": {}, "tiles": [], "scripts": []}"#).is_ok());
     }
 
     /// Through cosmic-config, as saved: the cards of before read as before,
     /// and the user's own with them.
     #[test]
     fn old_sections_still_read_with_script_cards() {
-        let dir = std::env::temp_dir().join(format!("orbit-test-{}", std::process::id()));
-        let c = Config::with_custom_path("orbit.test", 1, dir.clone()).unwrap();
-        let file = dir.join("cosmic/orbit.test/v1/sections");
+        let dir = std::env::temp_dir().join(format!("ctrl-space-test-{}", std::process::id()));
+        let c = Config::with_custom_path("ctrl-space.test", 1, dir.clone()).unwrap();
+        let file = dir.join("cosmic/ctrl-space.test/v1/sections");
         std::fs::write(&file, "[Status, Controls, Usage]").unwrap();
         assert_eq!(c.get::<Vec<Section>>("sections").unwrap(), [Section::Status, Section::Controls, Section::Usage]);
         c.set("sections", vec![Section::Weather, Section::Script(3)]).unwrap();
@@ -2642,7 +2667,7 @@ mod tests {
     fn write_atomic_sets_private_mode_and_read_regular_refuses_symlink() {
         use std::os::unix::fs::{MetadataExt, symlink};
         let suffix = crate::host::hex_random::<8>().unwrap();
-        let root = std::env::temp_dir().join(format!("orbit-sec-test-{suffix}"));
+        let root = std::env::temp_dir().join(format!("ctrl-space-sec-test-{suffix}"));
         let dir = root.join("private");
         let file = dir.join("secret.json");
         write_atomic(&file, b"hello", true).expect("write private");

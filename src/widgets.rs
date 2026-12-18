@@ -11,8 +11,8 @@ use futures::{SinkExt, StreamExt, channel::mpsc};
 
 use crate::config::WidgetLayer;
 
-const NAME: &str = "io.github.danielhanzs.CosmicExtAppletOrbit.Widgets";
-const PATH: &str = "/io/github/danielhanzs/CosmicExtAppletOrbit/Widgets";
+const NAME: &str = "io.github.danielhanzs.CosmicExtAppletCtrlSpace.Widgets";
+const PATH: &str = "/io/github/danielhanzs/CosmicExtAppletCtrlSpace/Widgets";
 pub const SNAP_THRESHOLD: i32 = 18;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,7 +28,7 @@ struct WidgetsService {
     tx: mpsc::Sender<Command>,
 }
 
-#[zbus::interface(name = "io.github.danielhanzs.CosmicExtAppletOrbit.Widgets")]
+#[zbus::interface(name = "io.github.danielhanzs.CosmicExtAppletCtrlSpace.Widgets")]
 impl WidgetsService {
     async fn toggle_edit(&mut self) {
         _ = self.tx.try_send(Command::ToggleEdit);
@@ -108,24 +108,24 @@ pub fn read_panel_insets(output_name: &str) -> SafeInsets {
     panel_insets_from(&panels, output_name)
 }
 
-/// Returns the single fixed monitor connector hosting Orbit's panel (or all
-/// panels if Orbit isn't listed), or `None` when panels span multiple/all
+/// Returns the single fixed monitor connector hosting Ctrl Space's panel (or all
+/// panels if Ctrl Space isn't listed), or `None` when panels span multiple/all
 /// outputs so the active monitor should be used instead.
 pub fn fullscreen_output_from(
     panels: &cosmic::applet::cosmic_panel_config::CosmicPanelContainerConfig,
 ) -> Option<String> {
     use cosmic::applet::cosmic_panel_config::{CosmicPanelConfig, CosmicPanelOuput};
-    let has_orbit = |p: &&CosmicPanelConfig| {
+    let has_ctrl_space = |p: &&CosmicPanelConfig| {
         p.plugins_center.as_ref().is_some_and(|v| v.iter().any(|id| id == crate::APP_ID))
             || p.plugins_wings
                 .as_ref()
                 .is_some_and(|(a, b)| a.iter().chain(b.iter()).any(|id| id == crate::APP_ID))
     };
-    let orbit_panels: Vec<_> = panels.config_list.iter().filter(has_orbit).collect();
-    let candidates = if orbit_panels.is_empty() {
+    let ctrl_space_panels: Vec<_> = panels.config_list.iter().filter(has_ctrl_space).collect();
+    let candidates = if ctrl_space_panels.is_empty() {
         panels.config_list.iter().collect()
     } else {
-        orbit_panels
+        ctrl_space_panels
     };
     let mut pinned: Option<&str> = None;
     for p in candidates {
@@ -247,7 +247,7 @@ fn try_call<B: zbus::zvariant::Type + serde::Serialize>(method: &str, body: &B) 
 }
 
 /// Tells the `--widgets` daemon whether the applet's panel popup is currently open,
-/// reusing Orbit's shared session D-Bus connection without spawning a thread/runtime.
+/// reusing Ctrl Space's shared session D-Bus connection without spawning a thread/runtime.
 pub async fn send_popup_open(open: bool) {
     let call = async {
         let bus = crate::bus::session().await?;
@@ -391,7 +391,7 @@ mod tests {
     }
 
     #[test]
-    fn fullscreen_output_prefers_orbit_panel_single_monitor() {
+    fn fullscreen_output_prefers_ctrl_space_panel_single_monitor() {
         use cosmic::applet::cosmic_panel_config::{
             CosmicPanelConfig, CosmicPanelContainerConfig, CosmicPanelOuput,
         };
@@ -404,13 +404,13 @@ mod tests {
         dock.name = "Dock".into();
         dock.output = CosmicPanelOuput::All;
 
-        // Orbit is on a panel fixed to HDMI-A-1 (even though Dock is on All) -> HDMI-A-1.
+        // Ctrl Space is on a panel fixed to HDMI-A-1 (even though Dock is on All) -> HDMI-A-1.
         let cfg = CosmicPanelContainerConfig {
             config_list: vec![panel.clone(), dock.clone()],
         };
         assert_eq!(fullscreen_output_from(&cfg).as_deref(), Some("HDMI-A-1"));
 
-        // Orbit's panel spans All outputs -> None (use active monitor).
+        // Ctrl Space's panel spans All outputs -> None (use active monitor).
         let mut all_panel = panel.clone();
         all_panel.output = CosmicPanelOuput::All;
         let cfg_all = CosmicPanelContainerConfig {

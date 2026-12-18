@@ -1,5 +1,5 @@
-# Orbit's site is open to everyone: search engines, AI search and assistants.
-# A summary for language models: https://orbit.dhanzs.dev/llms.txt
+# Ctrl Space's site is open to everyone: search engines, AI search and assistants.
+# A summary for language models: https://ctrlspace.dhanzs.dev/llms.txt
 User-agent: *
 Allow: /
 
@@ -16,4 +16,4 @@ User-agent: Applebot-Extended
 User-agent: CCBot
 Allow: /
 
-Sitemap: https://orbit.dhanzs.dev/sitemap.xml
+Sitemap: https://ctrlspace.dhanzs.dev/sitemap.xml
