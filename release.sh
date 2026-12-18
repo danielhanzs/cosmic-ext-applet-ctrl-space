@@ -113,7 +113,12 @@ cargo test --release --quiet
 
 say "Committing, tagging and pushing $tag"
 run git add -A
-run git commit -q -m "Release $version" -m "$notes"
+# The bump may be committed already (with the change it came with).
+if ! $dry && git diff --cached --quiet; then
+    echo "   Nothing left to commit: tagging HEAD."
+else
+    run git commit -q -m "Release $version" -m "$notes"
+fi
 run git tag -a "$tag" -m "Ctrl Space $version"
 run git push origin main "$tag"
 commit="$(git rev-parse HEAD)"
