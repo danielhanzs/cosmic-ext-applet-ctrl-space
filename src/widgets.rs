@@ -292,6 +292,11 @@ fn spawn_daemon(open_edit: bool, open_fullscreen: bool, keyed: bool) {
 
 /// Ensures the `--widgets` daemon is running; if `open_edit` is true, asks it to toggle the editor.
 pub fn ensure_running(open_edit: bool) {
+    // Its windows couldn't be placed: a Flatpak's own Wayland socket has no
+    // layer shell, and the panel's privileged one is the applet's alone.
+    if crate::host::in_flatpak() {
+        return;
+    }
     std::thread::spawn(move || {
         if !try_call(if open_edit { "ToggleEdit" } else { "Ping" }, &()) {
             spawn_daemon(open_edit, false, false);

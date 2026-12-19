@@ -39,6 +39,10 @@ pub enum Captured {
     Text(String),
     /// The file it was saved as, its size, and it small for the card.
     Image { filename: String, size: (u32, u32), thumb: image::RgbaImage },
+    /// Neither the compositor's clipboard (closed to a sandboxed client that
+    /// the panel didn't start) nor the host's `wl-paste` can be had: the
+    /// card says what to install.
+    Unavailable,
 }
 
 fn images_dir() -> Option<PathBuf> {
@@ -333,8 +337,8 @@ fn process_image(raw: &[u8], is_png: bool) -> Option<Captured> {
 
 /// A saved image put back on the clipboard: served from here, by a thread
 /// of its own, for as long as it is the selection. Where the compositor
-/// doesn't let this client do that (a sandboxed one), handed to the host's
-/// `wl-copy`, if there is one.
+/// doesn't let this client do that (a sandboxed one not started by the
+/// panel), handed to the host's `wl-copy`, if there is one.
 pub fn copy_image(filename: String) {
     if !is_safe_image_name(&filename) {
         return;
@@ -417,7 +421,7 @@ fn serve_wayland_image(png_bytes: std::sync::Arc<Vec<u8>>) -> Result<(), String>
         }
     }
 
-    let conn = Connection::connect_to_env().map_err(|e| e.to_string())?;
+    let conn = crate::workspaces::compositor()?;
     let (globals, mut queue) = registry_queue_init::<ServeState>(&conn).map_err(|e| e.to_string())?;
     let qh = queue.handle();
     let seat: WlSeat = globals.bind(&qh, 1..=9, ()).map_err(|e| e.to_string())?;
@@ -432,13 +436,18 @@ fn serve_wayland_image(png_bytes: std::sync::Arc<Vec<u8>>) -> Result<(), String>
     while !state.done {
         queue.blocking_dispatch(&mut state).map_err(|e| e.to_string())?;
     }
+    // The connection may be shared: what's ours goes, not left to it.
+    device.destroy();
+    mgr.destroy();
+    _ = conn.flush();
     Ok(())
 }
 
 /// Copied text and images as they're copied, also while Ctrl Space's popup is
 /// closed, without what password managers flag. From the compositor itself
-/// (`zwlr_data_control_manager_v1`); where it doesn't give this client the
-/// clipboard (a sandboxed one's), the text is asked of the host's
+/// (`zwlr_data_control_manager_v1`, through the panel's privileged socket,
+/// which a Flatpak gets too); where it doesn't give this client the
+/// clipboard (a sandboxed one not started by the panel), the text is asked of the host's
 /// `wl-paste` every two seconds instead, if there is one.
 pub fn subscription() -> cosmic::iced::Subscription<Captured> {
     use cosmic::iced::{Subscription, futures::SinkExt, stream};
@@ -447,7 +456,7 @@ pub fn subscription() -> cosmic::iced::Subscription<Captured> {
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Captured>();
             std::thread::spawn(move || {
                 if let Err(err) = watch_wayland(tx) {
-                    tracing::debug!("native wayland clipboard watcher unavailable: {err}");
+                    tracing::warn!("native wayland clipboard watcher unavailable: {err}");
                 }
             });
             // Until nobody listens, or the watcher ended by itself: then `tx` is gone.
@@ -456,8 +465,14 @@ pub fn subscription() -> cosmic::iced::Subscription<Captured> {
                     return;
                 }
             }
-            if crate::host::output("sh", &["-c", "command -v wl-paste"], 3).await.is_err() {
-                return cosmic::iced::futures::future::pending().await;
+            // Looked for again until it's installed: no restart needed then.
+            let mut told = false;
+            while crate::host::output("sh", &["-c", "command -v wl-paste"], 3).await.is_err() {
+                if !told && output.send(Captured::Unavailable).await.is_err() {
+                    return;
+                }
+                told = true;
+                tokio::time::sleep(Duration::from_secs(30)).await;
             }
             // ponytail: two processes started every two seconds for as long as
             // Ctrl Space runs; `wl-paste --watch` kept running, if that costs.
@@ -592,16 +607,21 @@ fn watch_wayland(tx: tokio::sync::mpsc::UnboundedSender<Captured>) -> Result<(),
         ]);
     }
 
-    let conn = Connection::connect_to_env().map_err(|e| e.to_string())?;
+    let conn = crate::workspaces::compositor()?;
     let (globals, mut queue) = registry_queue_init::<WlState>(&conn).map_err(|e| e.to_string())?;
     let qh = queue.handle();
     let seat: WlSeat = globals.bind(&qh, 1..=9, ()).map_err(|e| e.to_string())?;
     let mgr: ZwlrDataControlManagerV1 = globals.bind(&qh, 1..=2, ()).map_err(|e| e.to_string())?;
-    let _device = mgr.get_data_device(&seat, &qh, ());
+    let device = mgr.get_data_device(&seat, &qh, ());
+    tracing::debug!("watching the clipboard through the compositor");
     let mut state = WlState { offers: HashMap::new(), tx };
     while !state.tx.is_closed() {
         queue.blocking_dispatch(&mut state).map_err(|e| e.to_string())?;
     }
+    // The connection may be shared: what's ours goes, not left to it.
+    device.destroy();
+    mgr.destroy();
+    _ = conn.flush();
     Ok(())
 }
 

@@ -1094,6 +1094,16 @@ impl Settings {
 
     /// Desktop widget stacks, auto-height masonry spacing, overlap layer, and categorized card pinning.
     fn desktop(&self) -> Element<'_, Message> {
+        // A Flatpak's own Wayland socket has no layer shell: nothing of its
+        // can be put on the desktop (see `widgets::ensure_running`).
+        if crate::host::in_flatpak() {
+            let notice = settings::section().title(T.desktop_stacks).add(
+                settings::item::builder(T.desktop_needs_native)
+                    .description(T.desktop_needs_native_hint)
+                    .control(widget::space()),
+            );
+            return settings::view_column(vec![notice.into()]).into();
+        }
         let p = &self.prefs;
 
         let gap_step = |delta: i32| {

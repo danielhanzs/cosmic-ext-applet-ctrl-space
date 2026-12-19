@@ -5,14 +5,14 @@
 //! cosmic-ext-applet-quick-settings); the keyboard layout in use, through
 //! its keyboard layout protocol; and open windows (toplevel list, activation,
 //! closing, and one-shot thumbnail screencopy). One connection: the privileged
-//! socket can be used once.
+//! socket can be used once (`compositor()`, which the clipboard shares).
 use std::{
     collections::HashMap,
     os::{
         fd::{FromRawFd, RawFd},
         unix::net::UnixStream,
     },
-    sync::Mutex,
+    sync::{Mutex, OnceLock},
 };
 
 use cosmic::{
@@ -398,23 +398,35 @@ fn is_unix_socket(fd: RawFd) -> bool {
     rc == 0 && domain == libc::AF_UNIX
 }
 
+/// The real compositor, not the panel's, which applets live in: through the
+/// privileged socket the panel hands its applets, which has what a Flatpak's
+/// own Wayland socket doesn't (toplevels, workspaces, the clipboard). Made
+/// once and shared, each user on a queue of its own: the socket is one
+/// connection. Without it (Ctrl Space's own windows), the desktop's, anew.
+pub fn compositor() -> Result<Connection, String> {
+    static PRIVILEGED: OnceLock<Option<Connection>> = OnceLock::new();
+    let privileged = PRIVILEGED.get_or_init(|| {
+        std::env::var("X_PRIVILEGED_WAYLAND_SOCKET")
+            .ok()
+            .and_then(|fd| fd.parse::<RawFd>().ok())
+            .filter(|&fd| is_unix_socket(fd))
+            .map(|fd| unsafe { UnixStream::from_raw_fd(fd) })
+            // A copy that closes on exec, the one handed down closed: no
+            // program started from here (the widgets, an app launched) gets it.
+            .and_then(|socket| socket.try_clone().ok())
+            .and_then(|socket| Connection::from_socket(socket).ok())
+    });
+    match privileged {
+        Some(conn) => Ok(conn.clone()),
+        None => Connection::connect_to_env().map_err(|e| e.to_string()),
+    }
+}
+
 fn run(
     tx: mpsc::Sender<Event>,
     rx: calloop::channel::Channel<Command>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    // The real compositor, not the panel's, which applets live in.
-    let socket = std::env::var("X_PRIVILEGED_WAYLAND_SOCKET")
-        .ok()
-        .and_then(|fd| fd.parse::<RawFd>().ok())
-        .filter(|&fd| is_unix_socket(fd))
-        .map(|fd| unsafe { UnixStream::from_raw_fd(fd) })
-        // A copy that closes on exec, the one handed down closed: no
-        // program started from here (the widgets, an app launched) gets it.
-        .and_then(|socket| socket.try_clone().ok());
-    let conn = match socket.and_then(|socket| Connection::from_socket(socket).ok()) {
-        Some(conn) => conn,
-        None => Connection::connect_to_env()?,
-    };
+    let conn = compositor()?;
     let (globals, event_queue) = registry_queue_init(&conn)?;
     let qh = event_queue.handle();
     let mut event_loop = calloop::EventLoop::<State>::try_new()?;

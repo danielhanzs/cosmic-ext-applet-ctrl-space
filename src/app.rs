@@ -492,6 +492,8 @@ pub struct App {
     clipboard_thumbs: std::collections::HashMap<String, Option<iced::widget::image::Handle>>,
     /// A code Ctrl Space copied from a notification: not for the history.
     unkept: Option<String>,
+    /// No way to watch the clipboard here (see `clipboard::Captured::Unavailable`).
+    clipboard_unavailable: bool,
     clipboard_query: String,
     clipboard_open: bool,
     /// Local Git repositories status.
@@ -2466,7 +2468,7 @@ impl App {
             .class(if open(HeaderMenu::Power) { style::picked() } else { style::card_button() })
             .padding(8)
             .on_press(toggle(HeaderMenu::Power));
-        let grid_btn = (!self.mode_widgets || self.popup.is_some()).then(|| {
+        let grid_btn = (!crate::host::in_flatpak() && (!self.mode_widgets || self.popup.is_some())).then(|| {
             widget::tooltip(
                 action("view-grid-symbolic", Message::OpenDesktopGrid),
                 text::caption("Desktop widgets"),
@@ -4450,6 +4452,7 @@ impl cosmic::Application for App {
             alarms_seen: None,
             clipboard_thumbs: std::collections::HashMap::new(),
             unkept: None,
+            clipboard_unavailable: false,
             clipboard_query: String::new(),
             clipboard_open: false,
             git_repos: Vec::new(),
@@ -5365,7 +5368,9 @@ impl cosmic::Application for App {
             }
             Message::ClipboardRead(captured) => {
                 let limit = self.prefs.clipboard_limit as usize;
+                self.clipboard_unavailable = matches!(captured, crate::clipboard::Captured::Unavailable);
                 match captured {
+                    crate::clipboard::Captured::Unavailable => {}
                     // A one-time code Ctrl Space itself copied isn't history.
                     crate::clipboard::Captured::Text(text) if self.unkept.as_ref() == Some(&text) => {}
                     crate::clipboard::Captured::Text(text) => self.clipboard_change(|list| crate::clipboard::push(list, text, limit)),

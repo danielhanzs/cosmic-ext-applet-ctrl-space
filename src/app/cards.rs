@@ -2152,7 +2152,7 @@ impl App {
     /// one copying it; images side by side, `slots` to a row.
     pub(super) fn clipboard_view(&self, slots: usize) -> Element<'_, Message> {
         let per_row = slots.clamp(1, 5);
-        let shown = self.openness("clipboard", self.clipboard_open || !self.clipboard_query.trim().is_empty());
+        let shown = self.openness("clipboard", self.clipboard_open || self.clipboard_unavailable || !self.clipboard_query.trim().is_empty());
         let count = self.clipboard_history.len();
         let clear = (self.clipboard_history.iter().any(|e| !e.pinned))
             .then(|| self.guarded_button("clipboard".into(), "edit-clear-all-symbolic", T.clipboard_clear, Some(Message::ClipboardClear), true, true));
@@ -2180,7 +2180,9 @@ impl App {
         // ponytail: the first rows only, the search finds the rest; a list that scrolls, if more are wanted at once.
         let mut entries = crate::clipboard::visible(&self.clipboard_history, &self.clipboard_query).take(8.max(per_row * 3)).peekable();
         let mut list = widget::Column::new().spacing(6).padding([0, 12, 12, 12]);
-        if entries.peek().is_none() {
+        if self.clipboard_unavailable {
+            list = list.push(text::caption(T.clipboard_unavailable));
+        } else if entries.peek().is_none() {
             list = list.push(text::caption(if count == 0 { T.clipboard_empty } else { T.no_matches }));
         }
         while let Some(first) = entries.next() {
