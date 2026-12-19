@@ -7,7 +7,7 @@
 #   FLATPAK_BRANCH=cosmic-ext-applet-ctrl-space-v0.2.0 ./release.sh 0.2.1 "..."
 #                                          # updates that branch's open pull request
 #
-# Pushes with your own git/SSH setup. Needs: git, cargo, python3 (with venv),
+# Pushes with your own git/SSH setup. Needs: git, cargo, gh, python3 (with venv),
 # curl, and the cosmic-flatpak fork cloned next to this repository
 # (../cosmic-flatpak), or COSMIC_FLATPAK=/path/to/it.
 set -euo pipefail
@@ -129,9 +129,15 @@ git remote get-url upstream >/dev/null 2>&1 || run git remote add upstream "$UPS
 $dry || git fetch -q upstream master
 # The fork's branches as they are, for the force-with-lease below.
 $dry || git fetch -q origin
+# A pull request of Ctrl Space's that's still open, if gh can tell: the
+# new version goes onto its branch, not into a second request beside it.
+open_pr="$(gh pr list -R pop-os/cosmic-flatpak --author @me --state open --json headRefName \
+    --jq '[.[].headRefName | select(startswith("cosmic-ext-applet-ctrl-space-") or . == "add-cosmic-ctrl-space")][0] // empty' 2>/dev/null || true)"
 if [ -n "${FLATPAK_BRANCH:-}" ]; then
     # An open pull request's branch: updating it updates the request.
     branch="$FLATPAK_BRANCH"
+elif [ -n "$open_pr" ]; then
+    branch="$open_pr"
 elif git cat-file -e "upstream/master:app/$ID/$ID.json" 2>/dev/null; then
     # Already in: an update, on a branch of its own.
     branch="cosmic-ext-applet-ctrl-space-$tag"
@@ -166,9 +172,14 @@ owner="$(git remote get-url origin | sed -E 's#.*[:/]([^/]+)/[^/]+(\.git)?$#\1#'
 say "Done"
 echo "   GitHub release:  made by the \"Debian package\" workflow, with the .deb and CHANGELOG.md's notes:"
 echo "                    https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/releases/tag/$tag"
-if [ "$branch" = add-cosmic-ctrl-space ] || [ -n "${FLATPAK_BRANCH:-}" ]; then
-    echo "   Pull request:    an open one from $owner:$branch is updated; if none is open:"
+if [ -n "$open_pr" ] && [ "$branch" = "$open_pr" ]; then
+    echo "   Pull request:    the open one from $owner:$branch is updated: give it this version's title."
+    echo "                    https://github.com/pop-os/cosmic-flatpak/pulls/$owner"
 else
-    echo "   Pull request:"
+    if [ "$branch" = add-cosmic-ctrl-space ] || [ -n "${FLATPAK_BRANCH:-}" ]; then
+        echo "   Pull request:    an open one from $owner:$branch is updated; if none is open:"
+    else
+        echo "   Pull request:"
+    fi
+    echo "                    https://github.com/pop-os/cosmic-flatpak/compare/master...$owner:cosmic-flatpak:$branch?expand=1"
 fi
-echo "                    https://github.com/pop-os/cosmic-flatpak/compare/master...$owner:cosmic-flatpak:$branch?expand=1"
