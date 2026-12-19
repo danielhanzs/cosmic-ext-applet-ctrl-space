@@ -74,19 +74,19 @@
   <screenshots>
     <screenshot type="default">
       <caption>Quick tiles, sliders, the calendar and the weather with air quality, in one popup</caption>
-      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.4.1/data/screenshots/dropdown.png</image>
+      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.4.2/data/screenshots/dropdown.png</image>
     </screenshot>
     <screenshot>
       <caption>Three columns: calendar, weather, clocks, tasks, a note, system and AI usage</caption>
-      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.4.1/data/screenshots/columns.png</image>
+      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.4.2/data/screenshots/columns.png</image>
     </screenshot>
     <screenshot>
       <caption>As separate islands, with medium-contrast tiles, the AI usage and world clocks</caption>
-      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.4.1/data/screenshots/islands.png</image>
+      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.4.2/data/screenshots/islands.png</image>
     </screenshot>
     <screenshot>
       <caption>The settings window: how the popup opens and how its cards come in</caption>
-      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.4.1/data/screenshots/settings.png</image>
+      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.4.2/data/screenshots/settings.png</image>
     </screenshot>
   </screenshots>
   <launchable type="desktop-id">io.github.danielhanzs.CosmicExtAppletCtrlSpace.desktop</launchable>
@@ -131,6 +131,11 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.4.2" date="2026-12-19">
+      <description>
+        <p>Clipboard history works in the Flatpak without wl-clipboard; each release now has a .deb with an apt repository, so the COSMIC Store installs and updates the native version; the Flatpak says desktop widgets need the .deb.</p>
+      </description>
+    </release>
     <release version="2.4.1" date="2026-12-18">
       <description>
         <p>Orbit is now Ctrl Space: a new name and icon, and Ctrl+Space opens the popup from any app (on by default, turned off in the settings). Settings and the place on the panel carry over from Orbit.</p>
