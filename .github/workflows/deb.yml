@@ -1,0 +1,43 @@
+# The .deb of a release, attached to its GitHub release (made here if it
+# isn't yet). Built on Ubuntu 24.04, so that it installs on Pop!_OS 24.04
+# and later: a .deb asks for the glibc it was built against or newer.
+name: Debian package
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build and attach the .deb to (e.g. v2.4.1)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  deb:
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libxkbcommon-dev libwayland-dev dpkg-dev
+      - name: Update Rust toolchain
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Build the .deb
+        run: echo "DEB=$(scripts/build-deb.sh | tail -n1)" >> "$GITHUB_ENV"
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "Ctrl Space ${TAG#v}" --generate-notes
+          gh release upload "$TAG" "$DEB" --clobber

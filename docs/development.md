@@ -110,6 +110,17 @@ In the sandbox Ctrl Space runs `wpctl`, `pactl`, `curl`, `cosmic-randr`,
 `ddcutil`, `cosmic-settings`… on the host through `flatpak-spawn --host`,
 as COSMIC applets in Flatpak do.
 
+## Debian package
+
+```sh
+scripts/build-deb.sh    # -> target/debian/cosmic-ext-applet-ctrl-space_<version>_<arch>.deb
+```
+
+It asks for the glibc of the system it was built on, or newer. A release's
+.deb is built on Ubuntu 24.04 by `.github/workflows/deb.yml` when its tag is
+pushed, so that it installs on Pop!_OS 24.04 too, and attached to the GitHub
+release.
+
 ## Debug logging
 
 Set `RUST_LOG=cosmic_ext_applet_ctrl_space=debug` in the environment the panel

@@ -164,7 +164,8 @@ fi
 
 owner="$(git remote get-url origin | sed -E 's#.*[:/]([^/]+)/[^/]+(\.git)?$#\1#')"
 say "Done"
-echo "   GitHub release:  https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/releases/new?tag=$tag"
+echo "   GitHub release:  made by the \"Debian package\" workflow with the .deb attached; edit its notes:"
+echo "                    https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/releases/tag/$tag"
 if [ "$branch" = add-cosmic-ctrl-space ] || [ -n "${FLATPAK_BRANCH:-}" ]; then
     echo "   Pull request:    an open one from $owner:$branch is updated; if none is open:"
 else
