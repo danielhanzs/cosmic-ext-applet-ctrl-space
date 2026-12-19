@@ -121,6 +121,36 @@ It asks for the glibc of the system it was built on, or newer. A release's
 pushed, so that it installs on Pop!_OS 24.04 too, and attached to the GitHub
 release.
 
+## apt repository
+
+`.github/workflows/pages.yml` puts the last three releases' .debs together
+as an apt repository at https://ctrlspace.dhanzs.dev/apt/
+(`scripts/build-apt-repo.sh`), with the AppStream data COSMIC Store lists
+it from, and signs it. The .deb brings `data/apt/ctrl-space.sources` and the
+public key, so once it's installed, updates come through apt and the Store.
+
+The signing key, made once (keep `~/ctrl-space-apt-private.asc` somewhere safe and offline, then delete it:
+without it, everyone who installed the .deb would need a new key):
+
+```sh
+export GNUPGHOME=$(mktemp -d)
+gpg --batch --passphrase '' --quick-gen-key "Ctrl Space apt repository" ed25519 sign never
+gpg --armor --export > data/apt/ctrl-space.asc
+gpg --armor --export-secret-keys > ~/ctrl-space-apt-private.asc
+gh secret set APT_SIGNING_KEY < ~/ctrl-space-apt-private.asc
+rm -r "$GNUPGHOME"
+```
+
+Then commit `data/apt/ctrl-space.asc`. Without the secret the site goes up
+without `apt/`; without the public key the release workflow stops.
+
+To try it from a checkout (with `appstream-compose` and `apt-utils`
+installed, and a key in your keyring):
+
+```sh
+scripts/build-apt-repo.sh target/debian /tmp/apt-repo <fingerprint>
+```
+
 ## Debug logging
 
 Set `RUST_LOG=cosmic_ext_applet_ctrl_space=debug` in the environment the panel

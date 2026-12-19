@@ -22,6 +22,15 @@ for icon in data/icons/scalable/apps/*.svg; do
 done
 install -Dm0644 "data/$id.metainfo.xml" "$root/usr/share/metainfo/$id.metainfo.xml"
 install -Dm0644 LICENSE "$root/usr/share/doc/$bin/copyright"
+# The apt repository (see build-apt-repo.sh) and its key: updates, and the
+# COSMIC Store's page, come from there once this is installed.
+key=data/apt/ctrl-space.asc
+if [ -f "$key" ]; then
+    install -Dm0644 "$key" "$root/usr/share/keyrings/ctrl-space.asc"
+    install -Dm0644 data/apt/ctrl-space.sources "$root/etc/apt/sources.list.d/ctrl-space.sources"
+else
+    echo "warning: no $key: the package won't add the apt repository" >&2
+fi
 
 # The libraries it links, as packages. dpkg-shlibdeps wants a debian/control.
 work=$(mktemp -d)
@@ -46,6 +55,10 @@ Description: Control panel applet for the COSMIC desktop
  Quick toggles, sliders, calendar, media, clipboard history and desktop
  widgets in one popup on the COSMIC panel.
 EOF
+
+# What's under /etc is the user's to change, and kept when they do.
+(cd "$root" && find etc -type f 2>/dev/null | sed 's|^|/|') > "$root/DEBIAN/conffiles"
+[ -s "$root/DEBIAN/conffiles" ] || rm "$root/DEBIAN/conffiles"
 
 deb="target/debian/${bin}_${version}_${arch}.deb"
 dpkg-deb --root-owner-group --build "$root" "$deb" >/dev/null

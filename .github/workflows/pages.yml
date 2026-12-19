@@ -1,11 +1,17 @@
 # The website: site/ with the screenshots and the icon beside it, on
-# GitHub Pages (Settings → Pages → Source: GitHub Actions).
+# GitHub Pages (Settings → Pages → Source: GitHub Actions). Under apt/, the
+# apt repository of the releases' .debs (scripts/build-apt-repo.sh), signed
+# with the APT_SIGNING_KEY secret: made again each time, and after each
+# release's .deb is attached.
 name: Website
 
 on:
   push:
     branches: [main]
-    paths: [site/**, data/screenshots/**, data/demos/**, data/icons/**, .github/workflows/pages.yml]
+    paths: [site/**, data/screenshots/**, data/demos/**, data/icons/**, scripts/build-apt-repo.sh, .github/workflows/pages.yml]
+  workflow_run:
+    workflows: [Debian package]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -23,7 +29,8 @@ concurrency:
 # refuses too. Apart, the deploy starts seconds later and re-runs alone.
 jobs:
   build:
-    runs-on: ubuntu-latest
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Put the site together
@@ -33,6 +40,32 @@ jobs:
           cp data/screenshots/*.png public/screenshots/
           if ls data/demos/* >/dev/null 2>&1; then cp data/demos/*.webp data/demos/*.gif public/demos/ 2>/dev/null || true; fi
           cp data/icons/scalable/apps/io.github.danielhanzs.CosmicExtAppletCtrlSpace.svg public/icon.svg
+      - name: Put the apt repository together
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          if [ -z "$APT_SIGNING_KEY" ]; then
+            echo "::warning::No APT_SIGNING_KEY secret: the site goes up without the apt repository."
+            exit 0
+          fi
+          # The last three releases' .debs, for a step back if one breaks.
+          mkdir debs
+          for tag in $(gh release list --exclude-drafts --exclude-pre-releases --limit 3 --json tagName --jq '.[].tagName'); do
+            gh release download "$tag" --pattern '*.deb' --dir debs || true
+          done
+          if ! ls debs/*.deb >/dev/null 2>&1; then
+            echo "::warning::No release has a .deb yet: the site goes up without the apt repository."
+            exit 0
+          fi
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends apt-utils appstream appstream-compose dpkg-dev
+          printf '%s\n' "$APT_SIGNING_KEY" | gpg --batch --import
+          key=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ { print $10; exit }')
+          scripts/build-apt-repo.sh debs public/apt "$key"
+          # The key the .deb brings is the one that signed this.
+          shipped=$(gpg --show-keys --with-colons data/apt/ctrl-space.asc | awk -F: '/^fpr/ { print $10; exit }')
+          [ "$shipped" = "$key" ] || { echo "::error::data/apt/ctrl-space.asc isn't the APT_SIGNING_KEY's public key"; exit 1; }
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

@@ -147,7 +147,8 @@ Each card on its own, doing what a click on it does.
 **1. Get it.** Download the `.deb` from the
 [latest release](https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/releases/latest)
 and open it: the **COSMIC Store** installs it. It works on Pop!_OS 24.04 and
-later, and other Ubuntu- and Debian-based COSMIC systems.
+later, and other Ubuntu- and Debian-based COSMIC systems. It adds Ctrl Space's
+apt repository, so updates come with your system's, and the Store shows it.
 
 Or, in the **COSMIC Store**, search for **Ctrl Space** and click **Install**
 (it's listed under **Applets**). That's the Flatpak, and it has everything
