@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.3 — 2026-12-19
+
+- **The .deb is here.** 2.4.2's release went up without it; this one has it,
+  and Ctrl Space's apt repository with it. Nothing else changed since 2.4.2.
+
 ## 2.4.2 — 2026-12-19
 
 - **Clipboard history works in the Flatpak.** It used to stay empty there

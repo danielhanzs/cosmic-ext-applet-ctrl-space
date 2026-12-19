@@ -38,9 +38,18 @@ jobs:
           test -f data/apt/ctrl-space.asc || { echo "::error::No data/apt/ctrl-space.asc: the .deb wouldn't add the apt repository (docs/development.md#apt-repository)"; exit 1; }
       - name: Build the .deb
         run: echo "DEB=$(scripts/build-deb.sh | tail -n1)" >> "$GITHUB_ENV"
-      - name: Attach it to the release
+      # Releases here are immutable: nothing can be added once one is
+      # published. Given the file, gh makes the release a draft, uploads,
+      # then publishes. Its notes: the version's part of CHANGELOG.md.
+      - name: Release it
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "Ctrl Space ${TAG#v}" --generate-notes
-          gh release upload "$TAG" "$DEB" --clobber
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Only a draft (one made by hand, not published yet) still takes it.
+            gh release upload "$TAG" "$DEB" --clobber
+            exit 0
+          fi
+          awk -v v="${TAG#v}" '$1 == "##" && $2 == v { f = 1; next } $1 == "##" { f = 0 } f' CHANGELOG.md > notes.md
+          if [ -s notes.md ]; then notes="--notes-file=notes.md"; else notes="--generate-notes"; fi
+          gh release create "$TAG" "$DEB" --verify-tag --title "Ctrl Space ${TAG#v}" "$notes"
