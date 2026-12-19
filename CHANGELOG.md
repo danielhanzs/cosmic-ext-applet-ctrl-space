@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.4.2 — 2026-12-19
+
+- **Clipboard history works in the Flatpak.** It used to stay empty there
+  unless `wl-clipboard` was installed on the system, and nothing said so. It
+  now reads the clipboard through the connection the panel gives Ctrl Space,
+  with nothing to install. Where that isn't available either, the card says
+  what's missing.
+- **Ctrl Space as a .deb.** Each release now comes with a `.deb` for Pop!_OS
+  24.04 and later; open it and the COSMIC Store installs it. It adds Ctrl
+  Space's apt repository, so updates come with the system's and the Store
+  shows Ctrl Space's page.
+- **Desktop widgets need the .deb.** The Flatpak's sandbox can't place
+  windows on the desktop, so there its Desktop settings page says so and the
+  popup's widgets button is gone.
+
 ## 2.4.1 — 2026-12-18
 
 - **Orbit is now Ctrl Space.** New name, new icon and a new website at
