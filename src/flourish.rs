@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Small moments that answer back: the battery plugged in, a value copied,
-//! the volume turned all the way up, the About page's moon. How long each
+//! the volume turned all the way up, the About page's icon at play. How long each
 //! lasts and how it moves; the windows draw them.
 
 use std::f32::consts::{PI, TAU};
@@ -13,8 +13,8 @@ pub const ZAP: Duration = Duration::from_millis(800);
 pub const COPIED: Duration = Duration::from_millis(1200);
 /// The speaker's bump at full volume.
 pub const BUMP: Duration = Duration::from_millis(400);
-/// The moon's trip around the planet.
-pub const ORBIT: Duration = Duration::from_secs(4);
+/// The About page's icon at play.
+pub const PLAY: Duration = Duration::from_secs(6);
 
 fn progress(elapsed: Duration, length: Duration) -> Option<f32> {
     (elapsed < length).then(|| elapsed.as_secs_f32() / length.as_secs_f32())
@@ -67,29 +67,32 @@ impl Taps {
 }
 
 const ICON: &str = include_str!("../data/icons/scalable/apps/io.github.danielhanzs.CosmicExtAppletCtrlSpace.svg");
-const MOON: &str = r##"<g id="moon"><circle cx="114.86" cy="57.16" r="6" fill="#8ff27a" opacity=".5" filter="url(#glow)"/><circle cx="114.86" cy="57.16" r="4.5" fill="#9cf58a"/></g>"##;
-/// The far side of the orbit, behind the keys, and the near side, before them.
-const RING_BACK: &str = r#"stroke-width="2.5" opacity=".5"/>"#;
-const RING_FRONT: &str = r#"stroke="url(#path)" stroke-width="3"/>"#;
+const FILL: &str = r#"<rect x="24" y="28" width="54""#;
+const KNOB: &str = r#"<circle cx="66""#;
+const LEFT: &str = r#"<rect x="24" y="62""#;
+const RIGHT: &str = r#"<rect x="68" y="62""#;
+const PROMPT: &str = r##"<g id="prompt" fill="#0b0c0c">"##;
+/// The space bar, held down: filled white.
+const PRESSED: &str = r##"<path d="M24 90V96A6 6 0 0 0 30 102H98A6 6 0 0 0 104 96V90Z" fill="#e8f4e4" stroke="#e8f4e4" stroke-width="6" stroke-linejoin="round"/></svg>"##;
 
-/// Ctrl Space's icon with its moon gone round the orbit, twice, slow to
-/// start and to stop: behind the keys on the far side, in front on the
-/// near, and back where it sits. None once it's home.
-pub fn orbit(elapsed: Duration) -> Option<String> {
-    let p = progress(elapsed, ORBIT)?;
-    // Where the icon draws it: on the orbit, an ellipse 52 by 20 around (66, 64).
-    let home = (-6.84_f32 / 20.0).atan2(48.86 / 52.0);
-    let angle = home + 2.0 * TAU * p * p * (3.0 - 2.0 * p);
-    let (sin, cos) = angle.sin_cos();
-    let (x, y) = (66.0 + 52.0 * cos, 64.0 + 20.0 * sin);
-    // Nearer, bigger.
-    let r = 4.5 + 1.2 * sin;
-    let moon = format!(
-        r##"<circle cx="{x:.2}" cy="{y:.2}" r="{:.2}" fill="#8ff27a" opacity=".5" filter="url(#glow)"/><circle cx="{x:.2}" cy="{y:.2}" r="{r:.2}" fill="#9cf58a"/>"##,
-        r + 1.5
-    );
-    let at = if sin < 0.0 { RING_BACK } else { RING_FRONT };
-    Some(ICON.replacen(MOON, "", 1).replacen(at, &format!("{at}{moon}"), 1))
+/// Ctrl Space's icon at play: the switch's knob sliding slowly back and
+/// forth, the two tiles taking turns being on (the prompt white on the dark
+/// one), the space bar pressed now and then. None once it's over.
+pub fn play(elapsed: Duration) -> Option<String> {
+    let p = progress(elapsed, PLAY)?;
+    // Twice to and fro, starting and ending where it sits.
+    let knob = 66.0 + 26.0 * (2.0 * TAU * p).sin();
+    let mut svg = ICON
+        .replacen(FILL, &format!(r#"<rect x="24" y="28" width="{:.2}""#, knob + 12.0 - 24.0), 1)
+        .replacen(KNOB, &format!(r#"<circle cx="{knob:.2}""#), 1);
+    if (p * 8.0) as u32 % 2 == 1 {
+        svg = svg.replacen(LEFT, "\0", 1).replacen(RIGHT, LEFT, 1).replacen('\0', RIGHT, 1);
+        svg = svg.replacen(PROMPT, r##"<g id="prompt" fill="#eef6ea">"##, 1);
+    }
+    if (p * 6.0).fract() > 0.55 {
+        svg = svg.replacen("</svg>", PRESSED, 1);
+    }
+    Some(svg)
 }
 
 #[cfg(test)]
@@ -120,14 +123,19 @@ mod tests {
     }
 
     #[test]
-    fn moon_moves_and_comes_home() {
-        assert!(ICON.contains(MOON) && ICON.contains(RING_BACK) && ICON.contains(RING_FRONT));
-        let moons = |svg: &str| svg.matches(r##"fill="#9cf58a""##).count();
-        assert!(orbit(Duration::ZERO).is_some_and(|svg| moons(&svg) == 1 && !svg.contains(MOON)));
-        // On its way round it goes in front of the keys, and behind them.
-        let sides: Vec<bool> = (0..40).filter_map(|i| orbit(ORBIT * i / 40)).map(|svg| svg.contains(&format!("{RING_FRONT}<circle"))).collect();
-        assert!(sides.contains(&true) && sides.contains(&false));
-        assert!(orbit(ORBIT).is_none());
+    fn icon_plays_and_comes_home() {
+        for part in [FILL, KNOB, LEFT, RIGHT, PROMPT, "</svg>"] {
+            assert_eq!(ICON.matches(part).count(), 1, "{part}");
+        }
+        let frames: Vec<String> = (0..60).filter_map(|i| play(PLAY * i / 60)).collect();
+        assert_eq!(frames.len(), 60);
+        // The knob slides both ways, the tiles swap, the bar goes down.
+        assert!(frames.iter().any(|f| f.contains(r#"<circle cx="9"#)) && frames.iter().any(|f| f.contains(r#"<circle cx="4"#)));
+        assert!(frames.iter().any(|f| f.contains("#eef6ea") && f.find(LEFT) > f.find(RIGHT)));
+        assert!(frames.iter().any(|f| f.contains("104 96V90Z")) && frames.iter().any(|f| !f.contains("104 96V90Z")));
+        // Starts where the icon sits.
+        assert!(frames[0].contains(r#"<circle cx="66.00""#) && frames[0].find(LEFT) < frames[0].find(RIGHT));
+        assert!(play(PLAY).is_none());
         assert!((bump(Duration::ZERO) - 1.0).abs() < 1e-6 && bump(BUMP) == 1.0);
     }
 }

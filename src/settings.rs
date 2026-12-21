@@ -296,8 +296,8 @@ pub enum Message {
     Search(String),
     Found(usize),
     /// Ctrl Space's icon on the About page clicked.
-    Moon,
-    /// Drawn again: the moon moved, a check mark went back.
+    PlayIcon,
+    /// Drawn again: the icon moved, a check mark went back.
     Frame,
     OpenDesktopGrid,
     PinDesktop(Section),
@@ -458,9 +458,9 @@ pub struct Settings {
     ctrl_space: bool,
     /// The last try at COSMIC's shortcuts didn't go through.
     shortcut_failed: bool,
-    /// Clicks on the About page's icon; when its moon set off round it.
+    /// Clicks on the About page's icon; when it started playing.
     taps: flourish::Taps,
-    orbiting: Option<std::time::Instant>,
+    playing: Option<std::time::Instant>,
     /// Connected displays from `cosmic-randr` for multi-monitor desktop widget placement.
     displays: Vec<crate::displays::Display>,
     /// The panels' insets on each display, read with the displays (not while drawing).
@@ -3052,11 +3052,11 @@ impl Settings {
                 .spacing(4)
                 .align_x(Alignment::Center)
                 .width(Length::Fill)
-                // Clicked five times quickly: its moon goes round.
-                .push(widget::mouse_area(match self.orbiting.and_then(|at| flourish::orbit(at.elapsed())) {
+                // Clicked five times quickly: the icon comes to life.
+                .push(widget::mouse_area(match self.playing.and_then(|at| flourish::play(at.elapsed())) {
                     Some(svg) => icon::icon(icon::from_svg_bytes(svg.into_bytes())).size(96),
                     None => icon::from_name(crate::APP_ID).size(96).icon(),
-                }).on_press(Message::Moon))
+                }).on_press(Message::PlayIcon))
                 .push(text::title3("Ctrl Space"))
                 .push(text::caption(format!("{} {}", T.version, env!("CARGO_PKG_VERSION"))))
                 .push(text::body(T.about_text).align_x(iced::alignment::Horizontal::Center))
@@ -3146,7 +3146,7 @@ impl Application for Settings {
             ctrl_space: !crate::config::previewing() && crate::shortcut::ctrl_space_enabled(),
             shortcut_failed: false,
             taps: flourish::Taps::default(),
-            orbiting: None,
+            playing: None,
             suggestions: Vec::new(),
             kdeconnect: false,
             tailscale_prefs: None,
@@ -3894,10 +3894,10 @@ impl Application for Settings {
                 let back = Task::perform(tokio::time::sleep(flourish::COPIED), |()| cosmic::Action::App(Message::Frame));
                 return Task::batch([iced::clipboard::write(text), back]);
             }
-            Message::Moon => {
+            Message::PlayIcon => {
                 let now = std::time::Instant::now();
                 if self.taps.tap(now) && self.prefs.animate {
-                    self.orbiting = Some(now);
+                    self.playing = Some(now);
                 }
             }
             Message::Frame => {}
@@ -3949,7 +3949,7 @@ impl Application for Settings {
             });
             changes = Subscription::batch([changes, escape]);
         }
-        if self.orbiting.is_some_and(|at| at.elapsed() < flourish::ORBIT) {
+        if self.playing.is_some_and(|at| at.elapsed() < flourish::PLAY) {
             changes = Subscription::batch([changes, iced::time::every(std::time::Duration::from_millis(16)).map(|_| Message::Frame)]);
         }
         // One of the panel's icons let go anywhere.

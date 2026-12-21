@@ -5,7 +5,7 @@
 ## Key facts
 
 - Name: Ctrl Space (called Orbit, `cosmic-ext-applet-orbit`, up to 2.4); opens with Ctrl+Space; application ID `io.github.danielhanzs.CosmicExtAppletCtrlSpace`; binary `cosmic-ext-applet-ctrl-space`
-- Latest version: 2.4.1, released 2026-12-18
+- Latest version: 2.4.5, released 2026-12-21
 - Platform: Linux with the COSMIC desktop 1.11 or newer (Wayland)
 - Price: free; license: GNU GPL-3.0
 - Language: Rust (1.93 or newer to build); toolkit: libcosmic / iced
@@ -30,6 +30,11 @@
 - Ctrl Space was called Orbit (`cosmic-ext-applet-orbit`, `io.github.danielhanzs.CosmicExtAppletOrbit`) up to version 2.4. Updating keeps the settings and the applet's place on the panel; dhanzs.dev/orbit now leads to dhanzs.dev/ctrl-space
 - Ctrl+Space opens and closes the popup from any app. It is set up in COSMIC's custom shortcuts on first start; what the keys did before is kept and comes back when the shortcut is turned off (settings → Panel → Keyboard shortcut)
 - Other keys: a COSMIC custom shortcut running `cosmic-ext-applet-ctrl-space --toggle` (Flatpak: `flatpak run io.github.danielhanzs.CosmicExtAppletCtrlSpace --toggle`)
+
+## New in 2.4.5 (2026-12-21)
+
+- A new icon: a switch, a terminal tile and a space bar
+- Notifications in Fullscreen mode and on desktop widgets (2.4.4)
 
 ## New in 2.4.1 (2026-12-18)
 

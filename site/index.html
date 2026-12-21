@@ -7,8 +7,8 @@
 <meta name="description" content="Ctrl Space (formerly Orbit) is a free, open-source quick settings applet for the COSMIC desktop (Pop!_OS and other Linux): toggles, sliders, calendar, weather, notifications and media in one popup, opened with Ctrl+Space.">
 <meta name="author" content="Dániel Hánzs">
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
-<meta name="theme-color" content="#f1f8f3" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0e1110" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f4f7f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#050705" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://ctrlspace.dhanzs.dev/">
 <link rel="alternate" type="text/markdown" href="https://ctrlspace.dhanzs.dev/llms.txt" title="Ctrl Space: a summary for language models">
 <meta property="og:type" content="website">
@@ -45,7 +45,7 @@
   "applicationCategory": "UtilitiesApplication",
   "applicationSubCategory": "Desktop applet",
   "operatingSystem": "Linux with the COSMIC desktop 1.11 or newer",
-  "softwareVersion": "2.4.1",
+  "softwareVersion": "2.4.5",
   "dateModified": "2026-12-18",
   "releaseNotes": "https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/blob/main/CHANGELOG.md",
   "downloadUrl": "https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/releases",
@@ -186,35 +186,29 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <style>
   :root {
-    --bg: #f1f8f3;
-    --surface: #fbfefc;
-    --surface-2: #e3f1e7;
-    --text: #142019;
-    --muted: #4a5e52;
-    --line: #cde3d4;
-    --accent: #1d7a3c;
-    --accent-2: #1a7565;
+    --bg: #f4f7f3;
+    --surface: #ffffff;
+    --surface-2: #e2f5dc;
+    --text: #0c140b;
+    --muted: #3d5238;
+    --line: #b9dcae;
+    --accent: #128a00;
+    --accent-2: #0b6e00;
     --accent-text: #ffffff;
-    --shadow: 0 10px 30px rgba(20, 50, 30, .10);
+    --mono: "Fira Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --shadow: 0 10px 30px rgba(10, 60, 0, .12);
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --bg: #0e1110;
-      --surface: #1a1d1b;
-      --surface-2: #232825;
-      --text: #e4f2e8;
-      --muted: #9db3a5;
-      --line: #2b322e;
-      --accent: #8ff27a;
-      --accent-2: #7fd8c4;
-      --accent-text: #0c1f0a;
-      --shadow: 0 10px 30px rgba(0, 0, 0, .45);
+      --bg: #050705; --surface: #0b100a; --surface-2: #112010; --text: #d6ffcc;
+      --muted: #7fbf70; --line: #1c3a17; --accent: #4cf52a; --accent-2: #2fd914; --accent-text: #041002;
+      --shadow: 0 10px 30px rgba(0, 0, 0, .6);
     }
   }
   :root[data-theme="dark"] {
-    --bg: #0e1110; --surface: #1a1d1b; --surface-2: #232825; --text: #e4f2e8;
-    --muted: #9db3a5; --line: #2b322e; --accent: #8ff27a; --accent-2: #7fd8c4; --accent-text: #0c1f0a;
-    --shadow: 0 10px 30px rgba(0, 0, 0, .45);
+    --bg: #050705; --surface: #0b100a; --surface-2: #112010; --text: #d6ffcc;
+    --muted: #7fbf70; --line: #1c3a17; --accent: #4cf52a; --accent-2: #2fd914; --accent-text: #041002;
+    --shadow: 0 10px 30px rgba(0, 0, 0, .6);
   }
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
@@ -225,6 +219,17 @@
     font: 16px/1.6 "Fira Sans", "Open Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   }
   a { color: var(--accent); }
+  h1, h2, h3, nav, .button, figcaption strong, summary, ol.steps li::before { font-family: var(--mono); }
+  h1, h2 { text-shadow: 0 0 18px color-mix(in srgb, var(--accent) 35%, transparent); }
+  h2::before { content: "> "; color: var(--accent); }
+  h1::after { content: "_"; color: var(--accent); animation: blink 1.1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  /* Scanlines, as on an old green screen. */
+  body::after {
+    content: ""; position: fixed; inset: 0; z-index: 3; pointer-events: none;
+    background: repeating-linear-gradient(to bottom, transparent 0 2px, rgba(0, 0, 0, .14) 2px 3px);
+  }
+  @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) body::after { display: none; } }
   .wrap { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
   nav {
     position: sticky; top: 0; z-index: 2;
@@ -246,10 +251,10 @@
   .buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
   .button {
     display: inline-flex; align-items: center; gap: 8px;
-    padding: 11px 20px; border-radius: 999px; font-weight: 600; text-decoration: none;
+    padding: 11px 20px; border-radius: 6px; font-weight: 600; text-decoration: none;
     border: 1px solid var(--line); color: var(--text); background: var(--surface);
   }
-  .button.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; box-shadow: 0 0 22px color-mix(in srgb, var(--accent) 30%, transparent); }
+  .button.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; box-shadow: 0 0 24px color-mix(in srgb, var(--accent) 55%, transparent); }
   .button:hover { filter: brightness(1.06); }
   .button svg { width: 18px; height: 18px; flex: none; }
   .heart { color: #e5488f; }
@@ -258,7 +263,7 @@
   .support { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; max-width: 720px; }
   .support a {
     display: flex; gap: 14px; align-items: center; padding: 18px 20px; text-decoration: none; color: var(--text);
-    background: var(--surface); border: 1px solid var(--line); border-radius: 16px; transition: transform .2s ease, border-color .2s ease;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 8px; transition: transform .2s ease, border-color .2s ease;
   }
   .support a:hover { transform: translateY(-2px); border-color: color-mix(in srgb, #e5488f 55%, var(--line)); }
   .support svg { width: 30px; height: 30px; flex: none; }
@@ -279,7 +284,7 @@
   .slides figure { flex: none; margin: 0; scroll-snap-align: center; }
   /* A set height, the width from the picture's own shape: its place is kept
      before it has loaded. */
-  .slides img { display: block; width: auto; height: min(560px, 64vh); border-radius: 16px; box-shadow: var(--shadow); }
+  .slides img { display: block; width: auto; height: min(560px, 64vh); border-radius: 8px; box-shadow: var(--shadow); }
   /* Where a wide one wouldn't fit across: as wide as the screen instead. */
   @media (max-width: 860px) { .slides img { height: auto; max-height: min(560px, 64vh); max-width: calc(100vw - 56px); } }
   figcaption { text-align: center; color: var(--muted); font-size: 14px; margin-top: 10px; }
@@ -295,7 +300,7 @@
   /* The clips are as tall as their card gets, each its own height: packed
      in columns, not a grid's rows. */
   .demo-grid { columns: 3 300px; column-gap: 20px; }
-  .demo-card { break-inside: avoid; margin: 0 0 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px; }
+  .demo-card { break-inside: avoid; margin: 0 0 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
   .demo-card img { display: block; width: 100%; height: auto; border-radius: 12px; box-shadow: var(--shadow); }
   .demo-card figcaption { margin-top: 12px; text-align: left; }
   .demo-card figcaption strong { display: block; color: var(--text); font-size: 15px; }
@@ -315,7 +320,7 @@
   /* Packed in columns, each card as tall as its own text: in a grid's rows
      the short ones were stretched to the longest, mostly empty. */
   .grid { columns: 4 240px; column-gap: 16px; }
-  .card { break-inside: avoid; margin-bottom: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+  .card { break-inside: avoid; margin-bottom: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 20px; }
   .card h3 { margin: 0 0 6px; font-size: 17px; }
   .card p { margin: 0; color: var(--muted); font-size: 15px; }
   .card .icon {
@@ -325,7 +330,7 @@
   .card .icon svg { width: 20px; height: 20px; }
 
   ol.steps { counter-reset: step; list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
-  ol.steps li { counter-increment: step; position: relative; padding: 18px 20px 18px 64px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
+  ol.steps li { counter-increment: step; position: relative; padding: 18px 20px 18px 64px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
   ol.steps li::before {
     content: counter(step); position: absolute; left: 18px; top: 16px;
     width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
@@ -335,34 +340,32 @@
   code { background: var(--surface-2); padding: 1px 6px; border-radius: 6px; }
   pre { background: var(--surface-2); padding: 14px 16px; border-radius: 12px; overflow-x: auto; margin: 10px 0 0; }
   pre code { background: none; padding: 0; }
-  details { margin-top: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px 20px; }
+  details { margin-top: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 20px; }
   summary { cursor: pointer; font-weight: 600; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   .faq { max-width: 820px; }
   .faq details p { margin: 10px 0 2px; color: var(--muted); }
   @media (max-width: 760px) { .two { grid-template-columns: 1fr; } }
 
-  /* ---- Motion: the sky behind, the logo's moon, cards that light up. */
+  /* ---- Motion: the sky behind, the logo at play, cards that light up. */
   #sky { position: fixed; inset: 0; z-index: -2; pointer-events: none; }
   .glow { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
   .glow span {
     position: absolute; width: 46vmax; height: 46vmax; border-radius: 50%;
     filter: blur(90px); opacity: .2; will-change: transform;
   }
-  .glow .a { background: #5fd06a; left: -12vmax; top: -14vmax; }
-  .glow .b { background: #7fd8c4; right: -14vmax; top: 18vh; opacity: .2; }
-  .glow .c { background: #9cf58a; left: 22vw; top: 55vh; opacity: .14; }
+  .glow .a { background: #39f21a; left: -12vmax; top: -14vmax; }
+  .glow .b { background: #1fc40a; right: -14vmax; top: 18vh; opacity: .2; }
+  .glow .c { background: #5df736; left: 22vw; top: 55vh; opacity: .14; }
   @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .glow span { opacity: .16; } }
 
   .logo-wrap { position: relative; width: 148px; height: 148px; margin: 0 auto; }
   .logo-wrap::before {
     content: ""; position: absolute; inset: 18%; border-radius: 50%;
-    background: radial-gradient(circle, rgba(143, 242, 122, .4), transparent 70%);
+    background: radial-gradient(circle, rgba(76, 245, 42, .45), transparent 70%);
     filter: blur(18px); animation: breathe 5s ease-in-out infinite;
   }
   .logo-wrap svg { position: relative; width: 100%; height: 100%; overflow: visible; }
-  .logo-wrap .key { transition: transform .12s ease; }
-  .logo-wrap .key.down { transform: translateY(2.5px); }
   @keyframes breathe { 50% { transform: scale(1.18); opacity: .7; } }
 
   .reveal { opacity: 0; transform: translateY(22px); transition: opacity .7s ease, transform .7s cubic-bezier(.2, .7, .2, 1); }
@@ -388,7 +391,7 @@
   @keyframes shine { 0%, 100% { background-position: 100% 0; } 50% { background-position: 0 0; } }
 
   @media (prefers-reduced-motion: reduce) {
-    .logo-wrap::before, h1 .shine { animation: none; }
+    .logo-wrap::before, h1 .shine, h1::after { animation: none; }
     .reveal { opacity: 1; transform: none; transition: none; }
     .slides { scroll-behavior: auto; }
     .card, .card:hover, .support a:hover { transform: none; }
@@ -420,30 +423,27 @@
 
 <main id="top">
   <header class="wrap">
-    <div class="logo-wrap" role="img" aria-label="Ctrl Space's icon: the Ctrl and Space keys, with a moon going round them">
+    <div class="logo-wrap" role="img" aria-label="Ctrl Space's icon: a switch, two tiles with a terminal prompt, and a space bar">
       <svg viewBox="0 0 128 128">
         <defs>
-          <linearGradient id="i-face" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2e2c"/><stop offset="1" stop-color="#171918"/></linearGradient>
-          <linearGradient id="i-rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8ff27a"/><stop offset=".5" stop-color="#7fd8c4" stop-opacity=".55"/><stop offset="1" stop-color="#8ff27a"/></linearGradient>
-          <linearGradient id="i-path" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#9cf58a"/><stop offset="1" stop-color="#7fd8c4"/></linearGradient>
-          <linearGradient id="i-cap" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3f3d"/><stop offset="1" stop-color="#2a2e2c"/></linearGradient>
-          <filter id="i-glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.2"/></filter>
+          <linearGradient id="i-rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5cf535"/><stop offset="1" stop-color="#14b00a"/></linearGradient>
+          <linearGradient id="i-face" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b1e1c"/><stop offset="1" stop-color="#0f1110"/></linearGradient>
+          <linearGradient id="i-on" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5df736"/><stop offset="1" stop-color="#44e620"/></linearGradient>
+          <filter id="i-glow" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="1.6"/></filter>
         </defs>
-        <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#i-face)"/>
-        <rect x="10.5" y="10.5" width="107" height="107" rx="24" fill="none" stroke="url(#i-rim)" stroke-width="2.5"/>
-        <g fill="none" stroke="#ffffff" stroke-opacity=".07" stroke-width="1"><circle cx="66" cy="64" r="42"/><circle cx="66" cy="64" r="27"/><path d="M66 14V114M14 64H118"/></g>
-        <g transform="rotate(-35 66 64)">
-          <ellipse cx="66" cy="64" rx="52" ry="20" fill="none" stroke="url(#i-path)" stroke-width="2.5" opacity=".5"/>
-          <circle id="moon-back" cx="114.86" cy="57.16" r="4" fill="#9cf58a" opacity="0"/>
-        </g>
-        <rect x="22" y="31" width="50" height="31" rx="8" fill="#101211"/>
-        <rect x="22" y="72" width="88" height="31" rx="8" fill="#101211"/>
-        <g class="key"><rect x="22" y="28" width="50" height="30" rx="8" fill="url(#i-cap)" stroke="#4a504d"/><g fill="none" stroke="#8ff27a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" transform="translate(-0.4 0)"><path transform="translate(28.21 37.75) scale(1.05)" d="M6.5 1.4Q5.6 0 3.6 0Q0 0 0 5Q0 10 3.6 10Q5.6 10 6.5 8.6"/><path transform="translate(38.29 37.75) scale(1.05)" d="M0 0H7M3.5 0V10"/><path transform="translate(48.37 37.75) scale(1.05)" d="M0 10V0H4Q7 0 7 2.75Q7 5.5 4 5.5H0M4 5.5L7 10"/><path transform="translate(58.45 37.75) scale(1.05)" d="M0 0V10H6.5"/></g></g>
-        <g class="key"><rect x="22" y="69" width="88" height="30" rx="8" fill="url(#i-cap)" stroke="#4a504d"/><g fill="none" stroke="#8ff27a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(42.16 78.75) scale(1.05)" d="M6.6 1.3Q5.6 0 3.5 0Q0.2 0 0.2 2.6Q0.2 4.6 3.5 5Q6.9 5.4 6.9 7.5Q6.9 10 3.5 10Q1.4 10 0.2 8.6"/><path transform="translate(52.24 78.75) scale(1.05)" d="M0 10V0H4Q7 0 7 2.75Q7 5.5 4 5.5H0"/><path transform="translate(62.33 78.75) scale(1.05)" d="M0 10L3.5 0L7 10M1.3 6.6H5.7"/><path transform="translate(72.41 78.75) scale(1.05)" d="M6.5 1.4Q5.6 0 3.6 0Q0 0 0 5Q0 10 3.6 10Q5.6 10 6.5 8.6"/><path transform="translate(82.48 78.75) scale(1.05)" d="M6.5 0H0V10H6.5M0 5H5.6"/></g></g>
-        <g transform="rotate(-35 66 64)" fill="none" stroke-linecap="round">
-          <path d="M114.86 70.84A52 20 0 0 1 17.14 70.84" stroke="#8ff27a" stroke-width="5" opacity=".45" filter="url(#i-glow)"/>
-          <path d="M114.86 70.84A52 20 0 0 1 17.14 70.84" stroke="url(#i-path)" stroke-width="3"/>
-          <circle id="moon" cx="114.86" cy="57.16" r="4.5" fill="#9cf58a"/>
+        <rect x="4" y="4" width="120" height="120" rx="32" fill="url(#i-rim)"/>
+        <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#i-face)"/>
+        <rect x="24" y="28" width="80" height="24" rx="12" fill="#262b29"/>
+        <rect id="fill" x="24" y="28" width="54" height="24" rx="12" fill="url(#i-on)"/>
+        <circle id="knob" cx="66" cy="40" r="8" fill="#0b0c0c"/>
+        <rect id="tile-a" x="24" y="62" width="36" height="18" rx="6" fill="url(#i-on)"/>
+        <rect id="tile-b" x="68" y="62" width="36" height="18" rx="6" fill="#262b29"/>
+        <g id="prompt" fill="#0b0c0c"><path d="M35.8 67L41.4 69.7V71.3L35.8 74V72.2L39.4 70.5L35.8 68.8Z"/><rect x="42.7" y="74.6" width="5.9" height="1.5"/></g>
+        <g fill="none" stroke="#e8f4e4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M24 90V96A6 6 0 0 0 30 102H98A6 6 0 0 0 104 96V90" stroke-width="6" stroke-opacity=".45" filter="url(#i-glow)"/>
+          <path d="M24 90V96A6 6 0 0 0 30 102H98A6 6 0 0 0 104 96V90" stroke-width="6"/>
+          <path d="M51.5 92.5H76.5" stroke-width="3"/>
+          <path id="space-down" d="M24 90V96A6 6 0 0 0 30 102H98A6 6 0 0 0 104 96V90Z" fill="#e8f4e4" stroke-width="6" opacity="0"/>
         </g>
       </svg>
     </div>
@@ -924,13 +924,18 @@ cd cosmic-ext-applet-ctrl-space
     img.addEventListener("pointerleave", () => { img.style.transform = ""; });
   });
 
-  // The moon goes round: behind the keys on the far side, before them on the near.
-  const moon = document.getElementById("moon"), back = document.getElementById("moon-back");
-  // Ctrl, then Space, pressed now and then.
-  const keys = [...document.querySelectorAll(".logo-wrap .key")];
+  // The logo at play: the switch slides slowly to and fro, the tiles take
+  // turns being on (the prompt white on the dark one), the space bar is pressed.
+  const knob = document.getElementById("knob"), fill = document.getElementById("fill");
+  const tiles = ["tile-a", "tile-b"].map((id) => document.getElementById(id));
+  const prompt = document.getElementById("prompt"), down = document.getElementById("space-down");
+  let swapped = false;
   setInterval(() => {
-    keys.forEach((k, i) => setTimeout(() => { k.classList.add("down"); setTimeout(() => k.classList.remove("down"), 160); }, i * 140));
-  }, 3200);
+    swapped = !swapped;
+    tiles[0].setAttribute("x", swapped ? 68 : 24); tiles[1].setAttribute("x", swapped ? 24 : 68);
+    prompt.setAttribute("fill", swapped ? "#eef6ea" : "#0b0c0c");
+  }, 1500);
+  setInterval(() => { down.setAttribute("opacity", 1); setTimeout(() => down.setAttribute("opacity", 0), 220); }, 2600);
 
   // Blurred lights drifting, and following the pointer a little.
   const blobs = [...document.querySelectorAll(".glow span")];
@@ -958,10 +963,8 @@ cd cosmic-ext-applet-ctrl-space
     last = t;
     const s = t / 1000;
 
-    const a = s * 0.9, x = 66 + 52 * Math.cos(a), y = 64 + 20 * Math.sin(a);
-    const near = Math.sin(a) > 0;
-    moon.setAttribute("cx", x); moon.setAttribute("cy", y); moon.setAttribute("opacity", near ? 1 : 0);
-    back.setAttribute("cx", x); back.setAttribute("cy", y); back.setAttribute("opacity", near ? 0 : 0.8);
+    const kx = 66 + 26 * Math.sin(s * 0.8);
+    knob.setAttribute("cx", kx); fill.setAttribute("width", kx - 12);
 
     mx += (px - mx) * 0.05; my += (py - my) * 0.05;
     blobs.forEach((b, i) => {
@@ -970,7 +973,7 @@ cd cosmic-ext-applet-ctrl-space
     });
 
     g.clearRect(0, 0, innerWidth, innerHeight);
-    const tint = dark.matches ? "255,255,255" : "60,70,90";
+    const tint = dark.matches ? "120,255,90" : "20,110,0";
     const shift = scrollY * 0.15;
     for (const st of stars) {
       const o = 0.25 + 0.35 * (0.5 + 0.5 * Math.sin(s * st.s * 2 + st.p));
