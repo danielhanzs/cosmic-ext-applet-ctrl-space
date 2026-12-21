@@ -967,7 +967,7 @@ dependencies = [
 
 [[package]]
 name = "cosmic-ext-applet-ctrl-space"
-version = "2.4.5"
+version = "2.4.6"
 dependencies = [
  "cosmic-settings-a11y-manager-subscription",
  "cosmic-settings-accessibility-subscription",

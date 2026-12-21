@@ -50,7 +50,7 @@
         {
           "type": "git",
           "url": "https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space.git",
-          "tag": "v2.4.5"
+          "tag": "v2.4.6"
         },
         "cargo-sources.json"
       ]
