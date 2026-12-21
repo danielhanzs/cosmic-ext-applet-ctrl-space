@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.4.5 — 2026-12-21
+
+- **A new icon.** A switch, a terminal tile and a space bar, in a bright
+  terminal green, in the panel, the COSMIC Store and on the website.
+- **The About page's hidden animation plays with it.** Click the icon five
+  times quickly: the switch slides to and fro, the two tiles take turns being
+  on, and the space bar is pressed.
+
 ## 2.4.4 — 2026-12-21
 
 - **Notifications work in Fullscreen mode and on the desktop.** The fullscreen
