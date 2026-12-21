@@ -30,7 +30,7 @@ pub fn subscription() -> Subscription<()> {
             let served = async {
                 let bus = crate::bus::session().await?;
                 bus.object_server().at(PATH, Applet { toggles: tx }).await?;
-                bus.request_name_with_flags(NAME, Default::default()).await?;
+                bus.request_name_with_flags(NAME, name_flags()).await?;
                 zbus::Result::Ok(())
             }
             .await;
@@ -43,6 +43,13 @@ pub fn subscription() -> Subscription<()> {
             futures::future::pending().await
         })
     })
+}
+
+/// In line for the name, never taking it: zbus 6's default (replace the
+/// owner, allow being replaced, don't queue) let a later Ctrl Space take the
+/// name, then leave with it, and the shortcut reached no one till a restart.
+fn name_flags() -> zbus::fdo::RequestNameFlags {
+    zbus::fdo::RequestNameFlags::empty()
 }
 
 /// `--toggle`: the call, without a window of our own. 1 when no Ctrl Space answers.
@@ -348,6 +355,30 @@ fn is_own_toggle(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_later_ctrl_space_waits_in_line_for_the_name() {
+        use zbus::fdo::{DBusProxy, RequestNameReply};
+        let Some(bus) = crate::bus::PrivateBus::start() else { return };
+        let first = bus.connect().await;
+        let later = bus.connect().await;
+        assert_eq!(first.request_name_with_flags(NAME, name_flags()).await.unwrap(), RequestNameReply::PrimaryOwner);
+        // Another Ctrl Space (a second panel, a restart's overlap) doesn't take it...
+        assert_eq!(later.request_name_with_flags(NAME, name_flags()).await.unwrap(), RequestNameReply::InQueue);
+        let dbus = DBusProxy::new(&later).await.unwrap();
+        let owner = || async { dbus.get_name_owner(NAME.try_into().unwrap()).await.map(|o| o.to_string()).ok() };
+        assert_eq!(owner().await.as_deref(), first.unique_name().map(|n| n.as_str()));
+        // ...and has it once the first is gone: never a name with no one.
+        first.close().await.unwrap();
+        let later_name = later.unique_name().unwrap().to_string();
+        for _ in 0..100 {
+            if owner().await.as_deref() == Some(later_name.as_str()) {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("the name went to no one: {:?}", owner().await);
+    }
 
     const CMD: &str = "cosmic-ext-applet-ctrl-space --toggle";
     const SAMPLE_CUSTOM: &str = r#"{

@@ -221,6 +221,11 @@ pub fn snap_stack_pos(
     clamp_stack_pos(screen, insets, gap, width, sx, sy)
 }
 
+/// Refused while another daemon has it (zbus 6's default would take it).
+fn name_flags() -> zbus::fdo::RequestNameFlags {
+    zbus::fdo::RequestNameFlags::DO_NOT_QUEUE
+}
+
 pub fn subscription() -> Subscription<Command> {
     Subscription::run(|| {
         stream::channel(8, async |mut out| {
@@ -229,7 +234,7 @@ pub fn subscription() -> Subscription<Command> {
                 let bus = crate::bus::session().await?;
                 bus.object_server().at(PATH, WidgetsService { tx }).await?;
                 // Not queued for: fails with `NameTaken` while another daemon has it.
-                bus.request_name(NAME).await?;
+                bus.request_name_with_flags(NAME, name_flags()).await?;
                 zbus::Result::Ok(())
             }
             .await;
@@ -454,6 +459,18 @@ pub fn run_or_signal(open_edit: bool, open_fullscreen: bool, keyed: bool) -> cos
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_second_widgets_daemon_is_refused_the_name() {
+        let Some(bus) = crate::bus::PrivateBus::start() else { return };
+        let first = bus.connect().await;
+        let second = bus.connect().await;
+        first.request_name_with_flags(NAME, name_flags()).await.unwrap();
+        assert!(matches!(second.request_name_with_flags(NAME, name_flags()).await, Err(zbus::Error::NameTaken)));
+        let dbus = zbus::fdo::DBusProxy::new(&second).await.unwrap();
+        let owner = dbus.get_name_owner(NAME.try_into().unwrap()).await.unwrap();
+        assert_eq!(Some(owner.as_str()), first.unique_name().map(|n| n.as_str()));
+    }
 
     #[test]
     fn snap_and_clamp_stack_edges_and_neighbors() {

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.4.6 — 2026-12-21
+
+- **Ctrl+Space and the Super key open Ctrl Space again.** Since 2.2.4 a
+  Ctrl Space starting next to a running one (a restart, a second panel)
+  could take the panel's keyboard-shortcut name over and leave with it, and
+  the shortcut then reached no one until the applet restarted. It now waits
+  in line for the name instead. Likewise a second desktop-widgets daemon is
+  turned away again rather than taking over from the first.
+
 ## 2.4.5 — 2026-12-21
 
 - **A new icon.** A switch, a terminal tile and a space bar, in a bright
