@@ -74,19 +74,19 @@
   <screenshots>
     <screenshot type="default">
       <caption>Quick tiles, sliders, the calendar and the weather with air quality, in one popup</caption>
-      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.4.3/data/screenshots/dropdown.png</image>
+      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.4.4/data/screenshots/dropdown.png</image>
     </screenshot>
     <screenshot>
       <caption>Three columns: calendar, weather, clocks, tasks, a note, system and AI usage</caption>
-      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.4.3/data/screenshots/columns.png</image>
+      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.4.4/data/screenshots/columns.png</image>
     </screenshot>
     <screenshot>
       <caption>As separate islands, with medium-contrast tiles, the AI usage and world clocks</caption>
-      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.4.3/data/screenshots/islands.png</image>
+      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.4.4/data/screenshots/islands.png</image>
     </screenshot>
     <screenshot>
       <caption>The settings window: how the popup opens and how its cards come in</caption>
-      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.4.3/data/screenshots/settings.png</image>
+      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.4.4/data/screenshots/settings.png</image>
     </screenshot>
   </screenshots>
   <launchable type="desktop-id">io.github.danielhanzs.CosmicExtAppletCtrlSpace.desktop</launchable>
@@ -131,6 +131,11 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.4.4" date="2026-12-21">
+      <description>
+        <p>Notifications work in Fullscreen mode and on desktop widgets (#33); window thumbnails now appear in Fullscreen mode; duplicate background alerts fixed.</p>
+      </description>
+    </release>
     <release version="2.4.3" date="2026-12-19">
       <description>
         <p>The .deb, and the apt repository with it: the 2.4.2 release went up without it.</p>
