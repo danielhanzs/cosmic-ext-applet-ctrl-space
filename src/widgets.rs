@@ -10,18 +10,28 @@ use cosmic::iced::{Subscription, stream};
 use futures::{SinkExt, StreamExt, channel::mpsc};
 
 use crate::config::WidgetLayer;
+use crate::notifications::{self, Notification};
 
 const NAME: &str = "io.github.danielhanzs.CosmicExtAppletCtrlSpace.Widgets";
 const PATH: &str = "/io/github/danielhanzs/CosmicExtAppletCtrlSpace/Widgets";
 pub const SNAP_THRESHOLD: i32 = 18;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     ToggleEdit,
     ToggleFullscreen(bool),
     CloseFullscreen,
     Sync,
     PopupOpen(bool),
+    Notifications(Vec<Notification>),
+}
+
+/// Signals emitted by the `--widgets` daemon and heard by the panel applet,
+/// which owns the private `COSMIC_NOTIFICATIONS` socket.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppletEvent {
+    NotificationsWanted,
+    NotificationCommand { kind: String, key: u64, arg: String },
 }
 
 struct WidgetsService {
@@ -48,6 +58,12 @@ impl WidgetsService {
 
     async fn set_popup_open(&mut self, open: bool) {
         _ = self.tx.try_send(Command::PopupOpen(open));
+    }
+
+    async fn set_notifications(&mut self, json: String) {
+        if let Some(list) = notifications::decode_sync(&json) {
+            _ = self.tx.try_send(Command::Notifications(list));
+        }
     }
 
     async fn ping(&self) -> bool {
@@ -218,13 +234,62 @@ pub fn subscription() -> Subscription<Command> {
             }
             .await;
             match served {
-                Ok(()) => {}
+                Ok(()) => {
+                    if let Ok(bus) = crate::bus::session().await {
+                        _ = bus
+                            .emit_signal(None::<zbus::names::BusName<'_>>, PATH, NAME, "NotificationsWanted", &())
+                            .await;
+                    }
+                }
                 // Started while another was starting: one daemon draws the widgets, not two.
                 Err(zbus::Error::NameTaken) => std::process::exit(0),
                 Err(err) => tracing::warn!("desktop widgets bus unavailable: {err}"),
             }
             while let Some(cmd) = rx.next().await {
                 _ = out.send(cmd).await;
+            }
+            futures::future::pending().await
+        })
+    })
+}
+
+/// Subscription for the panel applet to hear notification sync requests and
+/// forwarded user actions from the `--widgets` daemon.
+pub fn applet_subscription() -> Subscription<AppletEvent> {
+    Subscription::run_with("widgets-applet", |_| {
+        stream::channel(32, async |mut out| {
+            let Ok(bus) = crate::bus::session().await else {
+                return futures::future::pending().await;
+            };
+            let Ok(rule) = zbus::MatchRule::builder()
+                .msg_type(zbus::message::Type::Signal)
+                .interface(NAME)
+                .path(PATH)
+                .build()
+            else {
+                return futures::future::pending().await;
+            };
+            let Ok(mut stream) =
+                zbus::MessageStream::for_match_rule(rule, &bus, std::num::NonZero::new(32)).await
+            else {
+                return futures::future::pending().await;
+            };
+            while let Some(Ok(msg)) = stream.next().await {
+                let header = msg.header();
+                let event = match header.member().map(|m| m.as_str()) {
+                    Some("NotificationsWanted") => Some(AppletEvent::NotificationsWanted),
+                    Some("NotificationCommand") => msg
+                        .body()
+                        .deserialize::<(String, u64, String)>()
+                        .ok()
+                        .map(|(kind, key, arg)| AppletEvent::NotificationCommand { kind, key, arg }),
+                    _ => None,
+                };
+                if let Some(event) = event {
+                    if out.send(event).await.is_err() {
+                        return;
+                    }
+                }
             }
             futures::future::pending().await
         })
@@ -257,6 +322,31 @@ pub async fn send_popup_open(open: bool) {
     _ = tokio::time::timeout(std::time::Duration::from_millis(600), call).await;
 }
 
+/// Mirrors the panel applet's live notifications snapshot to the `--widgets` daemon.
+pub async fn send_notifications(json: String) {
+    let call = async {
+        let bus = crate::bus::session().await?;
+        bus.call_method(Some(NAME), PATH, Some(NAME), "SetNotifications", &(json,)).await?;
+        zbus::Result::Ok(())
+    };
+    _ = tokio::time::timeout(std::time::Duration::from_millis(600), call).await;
+}
+
+/// Forwards a notification action from the `--widgets` daemon back to the panel applet.
+pub async fn emit_notification_command(kind: &'static str, key: u64, arg: String) {
+    if let Ok(bus) = crate::bus::session().await {
+        _ = bus
+            .emit_signal(
+                None::<zbus::names::BusName<'_>>,
+                PATH,
+                NAME,
+                "NotificationCommand",
+                &(kind, key, arg),
+            )
+            .await;
+    }
+}
+
 fn spawn_daemon(open_edit: bool, open_fullscreen: bool, keyed: bool) {
     let Ok(exe) = std::env::current_exe() else {
         tracing::warn!("cannot determine current executable to launch widgets daemon");
@@ -267,6 +357,9 @@ fn spawn_daemon(open_edit: bool, open_fullscreen: bool, keyed: bool) {
     // The applet's own connection to the compositor (see `workspaces::run`):
     // two processes on one would end it for both.
     cmd.env_remove("X_PRIVILEGED_WAYLAND_SOCKET");
+    // Private p2p socket owned exclusively by the panel applet; notifications
+    // are mirrored over D-Bus instead.
+    cmd.env_remove("COSMIC_NOTIFICATIONS");
     // The applet runs under forced tiny-skia inside cosmic-panel, but --widgets
     // talks directly to the compositor and needs full GPU rendering (`wgpu`).
     if crate::FORCED_TINY_SKIA.load(std::sync::atomic::Ordering::Relaxed) {

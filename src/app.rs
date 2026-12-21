@@ -1206,6 +1206,7 @@ pub enum Message {
     MenuFrost(window::Id, iced::Size),
     OpenDesktopGrid,
     WidgetIpc(widgets::Command),
+    WidgetApplet(widgets::AppletEvent),
     GridClose,
     StackSelect {
         stack: Option<u32>,
@@ -3438,7 +3439,7 @@ impl App {
     /// The air quality read with the weather: for its card, or the pollen alerts.
     fn air_wanted(&self) -> bool {
         let p = &self.prefs;
-        p.pollen_alerts
+        (p.pollen_alerts && !self.mode_widgets)
             || ((p.sections.contains(&Section::Weather) || (self.mode_widgets && p.is_pinned(Section::Weather)))
                 && (p.weather_air || p.weather_pollen))
     }
@@ -3707,10 +3708,11 @@ impl App {
 
     /// The next meeting wanted, on the panel or as it starts or ends.
     fn meeting_wanted(&self) -> bool {
-        self.prefs.meeting_panel
-            || self.prefs.meeting_notify
-            || self.scene_wants(&crate::config::Trigger::MeetingStarts)
-            || self.scene_wants(&crate::config::Trigger::MeetingEnds)
+        !self.mode_widgets
+            && (self.prefs.meeting_panel
+                || self.prefs.meeting_notify
+                || self.scene_wants(&crate::config::Trigger::MeetingStarts)
+                || self.scene_wants(&crate::config::Trigger::MeetingEnds))
     }
 
     fn scene_wants(&self, trigger: &crate::config::Trigger) -> bool {
@@ -3721,11 +3723,10 @@ impl App {
     /// a picture yet), where it is in sight: the compositor reads each
     /// window back for it, which no one should pay for a card not shown.
     fn capture_windows(&self, new: bool) {
-        let shown = if self.mode_widgets {
-            self.prefs.is_pinned(Section::Windows)
-        } else {
-            self.popup.is_some() && self.prefs.sections.contains(&Section::Windows) && !self.prefs.hidden_in_popup(Section::Windows)
-        };
+        let in_open_popup = self.popup.is_some()
+            && self.prefs.sections.contains(&Section::Windows)
+            && !self.prefs.hidden_in_popup(Section::Windows);
+        let shown = in_open_popup || (self.mode_widgets && self.prefs.is_pinned(Section::Windows));
         let ids: Vec<String> =
             self.open_windows.iter().filter(|w| !new || !self.window_thumbs.contains_key(&w.id)).map(|w| w.id.clone()).collect();
         if shown
@@ -3780,7 +3781,7 @@ impl App {
     fn meeting_started(&mut self) -> app::Task<Message> {
         let want_start = self.prefs.meeting_notify || self.scene_wants(&crate::config::Trigger::MeetingStarts);
         let want_end = self.scene_wants(&crate::config::Trigger::MeetingEnds);
-        if (!want_start && !want_end) || private() {
+        if self.mode_widgets || (!want_start && !want_end) || private() {
             return Task::none();
         }
         let now = self.now.time();
@@ -3945,9 +3946,29 @@ impl App {
     }
 
     /// The snoozed notifications saved: the others go with the session,
-    /// as COSMIC's do.
+    /// as COSMIC's do. Only the panel applet owns them.
     fn keep_notifications(&self) {
+        if self.mode_widgets {
+            return;
+        }
         notifications::save(&self.snoozed);
+    }
+
+    fn send_notifications_now(&self) -> app::Task<Message> {
+        if self.mode_widgets || private() {
+            return Task::none();
+        }
+        fire(widgets::send_notifications(notifications::encode_sync(&self.notifications)))
+    }
+
+    fn sync_notifications(&self) -> app::Task<Message> {
+        if self.mode_widgets || private() {
+            return Task::none();
+        }
+        if self.prefs.layout != Layout::Fullscreen && !self.prefs.is_pinned(Section::Notifications) {
+            return Task::none();
+        }
+        self.send_notifications_now()
     }
 
     /// Takes away an app's notifications (`None`: all), and lets the daemon
@@ -3956,8 +3977,33 @@ impl App {
         let gone = |n: &Notification| app.is_none_or(|a| n.app == a);
         let live = self.notifications.iter().filter(|n| gone(n) && !n.restored).map(|n| n.id).collect();
         self.notifications.retain(|n| !gone(n));
+        if self.mode_widgets {
+            return match app {
+                Some(app) => fire(widgets::emit_notification_command("dismiss_app", 0, app.to_owned())),
+                None => fire(widgets::emit_notification_command("clear", 0, String::new())),
+            };
+        }
         self.keep_notifications();
-        fire(notifications::dismiss(live))
+        Task::batch([fire(notifications::dismiss(live)), self.sync_notifications()])
+    }
+
+    fn notification_action(&mut self, key: u64, action: String, close_popup: bool) -> app::Task<Message> {
+        let Some(n) = self.notifications.iter().find(|n| n.key == key).cloned() else { return Task::none() };
+        self.notifications.retain(|n| n.key != key);
+        let close = if close_popup { self.close() } else { Task::none() };
+        if self.mode_widgets {
+            return Task::batch([close, fire(widgets::emit_notification_command("action", key, action))]);
+        }
+        self.keep_notifications();
+        let sync = self.sync_notifications();
+        // A kept one is the daemon's no more: nothing is sent for it.
+        if n.restored {
+            return Task::batch([close, sync]);
+        }
+        if !n.actions.iter().any(|(key, _)| *key == action) {
+            return Task::batch([close, sync, fire(notifications::dismiss(vec![n.id]))]);
+        }
+        Task::batch([close, sync, fire(notifications::invoke(n.id, action))])
     }
 
     fn next_key(&mut self) -> u64 {
@@ -4668,10 +4714,13 @@ impl cosmic::Application for App {
         if preview().is_none_or(|p| p.split(',').any(|o| o == "user")) {
             tasks.push(run(async { Message::User(sys::user().await) }));
         }
-        // Kept notifications: their icons are looked up in the apps' entries, off this thread.
-        tasks.push(run(async {
-            Message::NotificationsLoaded(tokio::task::spawn_blocking(notifications::load).await.unwrap_or_default())
-        }));
+        // Kept notifications: owned by the panel applet only (their icons are
+        // looked up in the apps' entries, off this thread).
+        if !app.mode_widgets {
+            tasks.push(run(async {
+                Message::NotificationsLoaded(tokio::task::spawn_blocking(notifications::load).await.unwrap_or_default())
+            }));
+        }
         // A newer Ctrl Space than ran last says so once; a fresh install has
         // nothing new to tell. Never in a preview.
         if preview().is_none() {
@@ -4864,7 +4913,7 @@ impl cosmic::Application for App {
         match message {
             Message::Toggle if !self.mode_widgets && self.prefs.layout == Layout::Fullscreen && preview().is_none() => {
                 let close = if self.popup.is_some() { self.close() } else { Task::none() };
-                return Task::batch([close, fire(widgets::toggle_fullscreen(false))]);
+                return Task::batch([close, self.sync_notifications(), fire(widgets::toggle_fullscreen(false))]);
             }
             // An icon's own popup gives way to the whole one.
             // (One after the other: the desktop's process is told of each.)
@@ -4914,7 +4963,7 @@ impl cosmic::Application for App {
             Message::Escape => return self.update(Message::Page(Page::Main)),
             Message::Shortcut if !self.mode_widgets && self.prefs.layout == Layout::Fullscreen && preview().is_none() => {
                 let close = if self.popup.is_some() { self.close() } else { Task::none() };
-                return Task::batch([close, fire(widgets::toggle_fullscreen(true))]);
+                return Task::batch([close, self.sync_notifications(), fire(widgets::toggle_fullscreen(true))]);
             }
             Message::Shortcut => {
                 // (An icon's own popup gives way to the whole one: opened too.)
@@ -5235,6 +5284,12 @@ impl cosmic::Application for App {
                     }
                 } else if old.desktop_stacks.is_empty() && !self.prefs.desktop_stacks.is_empty() && preview().is_none() {
                     widgets::ensure_running(false);
+                }
+                if !self.mode_widgets
+                    && ((old.layout != Layout::Fullscreen && self.prefs.layout == Layout::Fullscreen)
+                        || (!old.is_pinned(Section::Notifications) && self.prefs.is_pinned(Section::Notifications)))
+                {
+                    tasks.push(self.sync_notifications());
                 }
                 return Task::batch(tasks);
             }
@@ -5591,17 +5646,21 @@ impl cosmic::Application for App {
                 // share as the card has it, used or left.
                 let left = self.prefs.usage_left;
                 let share = |used: f32| if left { 100.0 - used } else { used };
-                let told: Vec<_> = usage::alerts(&self.usage, &providers, &mut self.usage_told)
-                    .into_iter()
-                    .filter(|(name, ..)| self.prefs.usage_alerts && !self.prefs.usage_hidden.iter().any(|hidden| hidden == name))
-                    .map(|(name, window, alert)| {
-                        let body = match alert {
-                            usage::Alert::Near(percent) => format!("{} · {:.0}%", T.usage_near, share(percent)),
-                            usage::Alert::Renewed => T.usage_renewed.to_string(),
-                        };
-                        fire(desktop::notify(format!("{name} · {}", window_name(&window)), body))
-                    })
-                    .collect();
+                let told: Vec<_> = if self.mode_widgets {
+                    Vec::new()
+                } else {
+                    usage::alerts(&self.usage, &providers, &mut self.usage_told)
+                        .into_iter()
+                        .filter(|(name, ..)| self.prefs.usage_alerts && !self.prefs.usage_hidden.iter().any(|hidden| hidden == name))
+                        .map(|(name, window, alert)| {
+                            let body = match alert {
+                                usage::Alert::Near(percent) => format!("{} · {:.0}%", T.usage_near, share(percent)),
+                                usage::Alert::Renewed => T.usage_renewed.to_string(),
+                            };
+                            fire(desktop::notify(format!("{name} · {}", window_name(&window)), body))
+                        })
+                        .collect()
+                };
                 self.usage = providers;
                 self.track_usage();
                 return Task::batch(told);
@@ -6002,7 +6061,7 @@ impl cosmic::Application for App {
                     tasks.push(run(async { Message::Monitors(ddc::monitors().await) }));
                 }
                 // Snoozed ones whose hour is up: back as new, the bell ringing.
-                if !self.snoozed.is_empty() {
+                if !self.mode_widgets && !self.snoozed.is_empty() {
                     let back = notifications::due(&mut self.snoozed, std::time::SystemTime::now());
                     if !back.is_empty() {
                         for mut n in back {
@@ -6012,6 +6071,7 @@ impl cosmic::Application for App {
                         }
                         self.notifications.truncate(50);
                         self.keep_notifications();
+                        tasks.push(self.sync_notifications());
                     }
                 }
                 // A chime with a timer done (not in Do not disturb), and with an
@@ -6284,11 +6344,12 @@ impl cosmic::Application for App {
                 self.battery = battery;
                 self.peripherals = peripherals;
                 let at = self.charged_at();
-                if let Some(b) = self.battery.as_ref().filter(|_| self.prefs.charge_alert) {
-                    if self.charge_alert.check(b.percent, b.charging, at) {
-                        let told = fire(desktop::notify(T.charged_unplug.to_string(), format!("{at}%")));
-                        return Task::batch([told, self.settled(Source::Battery)]);
-                    }
+                if !self.mode_widgets
+                    && let Some(b) = self.battery.as_ref().filter(|_| self.prefs.charge_alert)
+                    && self.charge_alert.check(b.percent, b.charging, at)
+                {
+                    let told = fire(desktop::notify(T.charged_unplug.to_string(), format!("{at}%")));
+                    return Task::batch([told, self.settled(Source::Battery)]);
                 }
                 return self.settled(Source::Battery);
             }
@@ -6516,7 +6577,7 @@ impl cosmic::Application for App {
                     }
                     self.weather = weather;
                     // Not in a preview: its place isn't where the user is.
-                    if let Some(w) = self.weather.as_ref().filter(|_| !private()) {
+                    if !self.mode_widgets && let Some(w) = self.weather.as_ref().filter(|_| !private()) {
                         // Do not disturb is the notification server's, as for the timers.
                         let mut alerts = Vec::new();
                         if self.prefs.weather_alerts {
@@ -6600,41 +6661,40 @@ impl cosmic::Application for App {
                     }
                 }
                 self.keep_notifications();
+                return self.sync_notifications();
             }
-            Message::NotificationOpen(key) => return self.update(Message::NotificationAction(key, "default".into())),
-            Message::NotificationAction(key, action) => {
-                let Some(n) = self.notifications.iter().find(|n| n.key == key).cloned() else { return Task::none() };
-                self.notifications.retain(|n| n.key != key);
-                self.keep_notifications();
-                let close = self.close();
-                // A kept one is the daemon's no more: nothing is sent for it.
-                if n.restored {
-                    return close;
-                }
-                if !n.actions.iter().any(|(key, _)| *key == action) {
-                    return Task::batch([close, fire(notifications::dismiss(vec![n.id]))]);
-                }
-                return Task::batch([close, fire(notifications::invoke(n.id, action))]);
-            }
+            Message::NotificationOpen(key) => return self.notification_action(key, "default".into(), true),
+            Message::NotificationAction(key, action) => return self.notification_action(key, action, true),
             Message::NotificationDismiss(key) => {
                 let live: Vec<u32> = self.notifications.iter().filter(|n| n.key == key && !n.restored).map(|n| n.id).collect();
                 self.notifications.retain(|n| n.key != key);
+                if self.mode_widgets {
+                    return fire(widgets::emit_notification_command("dismiss", key, String::new()));
+                }
                 self.keep_notifications();
-                return fire(notifications::dismiss(live));
+                return Task::batch([fire(notifications::dismiss(live)), self.sync_notifications()]);
             }
             Message::NotificationsClear => return self.drop_notifications(None),
             Message::NotificationsDismissApp(app) => return self.drop_notifications(Some(&app)),
             Message::NotificationSnooze(key) => {
                 if let Some(i) = self.notifications.iter().position(|n| n.key == key) {
                     let mut n = self.notifications.remove(i);
+                    if self.mode_widgets {
+                        return fire(widgets::emit_notification_command("snooze", key, String::new()));
+                    }
                     n.snoozed_until = Some(std::time::SystemTime::now() + notifications::SNOOZE);
                     self.snoozed.push(n);
                     self.keep_notifications();
+                    return self.sync_notifications();
                 }
             }
             Message::NotificationMute(app) => {
                 if !self.prefs.muted_apps.contains(&app) {
                     self.pref(|p| p.muted_apps.push(app.clone()));
+                }
+                if self.mode_widgets {
+                    self.notifications.retain(|n| n.app != app);
+                    return fire(widgets::emit_notification_command("mute", 0, app));
                 }
                 self.snoozed.retain(|n| n.app != app);
                 return self.drop_notifications(Some(&app));
@@ -7347,7 +7407,26 @@ impl cosmic::Application for App {
                     self.applet_popup_open = open;
                     return self.reconcile_widgets();
                 }
+                widgets::Command::Notifications(list) => {
+                    if let Some(max_key) = list.iter().map(|n| n.key).max() {
+                        self.keys = self.keys.max(max_key);
+                    }
+                    self.notifications = list;
+                }
             },
+            Message::WidgetApplet(event) if !self.mode_widgets => match event {
+                widgets::AppletEvent::NotificationsWanted => return self.send_notifications_now(),
+                widgets::AppletEvent::NotificationCommand { kind, key, arg } => match kind.as_str() {
+                    "action" => return self.notification_action(key, arg, false),
+                    "dismiss" => return self.update(Message::NotificationDismiss(key)),
+                    "snooze" => return self.update(Message::NotificationSnooze(key)),
+                    "clear" => return self.drop_notifications(None),
+                    "dismiss_app" => return self.drop_notifications(Some(&arg)),
+                    "mute" => return self.update(Message::NotificationMute(arg)),
+                    _ => {}
+                },
+            },
+            Message::WidgetApplet(_) => {}
             Message::GridClose => return self.close_grid_overlay(),
             Message::StackSelect { stack, card } => {
                 self.selected_stack = stack;
@@ -7575,7 +7654,6 @@ impl cosmic::Application for App {
             || self.prefs.is_pinned(Section::Controls)
             || self.prefs.is_pinned(Section::Island);
         let pinned_controls = !self.mode_widgets || fullscreen_capable || self.prefs.is_pinned(Section::Controls);
-        let pinned_notifications = !self.mode_widgets || fullscreen_capable || self.prefs.is_pinned(Section::Notifications);
         let mut subs = vec![
             sys::changes().map(Message::Changed),
             if pinned_audio { audio::changes().map(|()| Message::AudioChanged) } else { Subscription::none() },
@@ -7585,7 +7663,11 @@ impl cosmic::Application for App {
             // A preview leaves passwords to the Ctrl Space on the panel.
             if self.mode_widgets || preview().is_some() { Subscription::none() } else { agent::subscription().map(Message::Secret) },
             if self.mode_widgets || preview().is_some() { Subscription::none() } else { crate::shortcut::subscription().map(|()| Message::Shortcut) },
-            if self.mode_widgets { widgets::subscription().map(Message::WidgetIpc) } else { Subscription::none() },
+            if self.mode_widgets {
+                widgets::subscription().map(Message::WidgetIpc)
+            } else {
+                widgets::applet_subscription().map(Message::WidgetApplet)
+            },
             if pinned_controls { desktop::a11y().map(Message::A11y) } else { Subscription::none() },
             if pinned_controls { desktop::screen_reader().map(Message::Reader) } else { Subscription::none() },
             workspaces::subscription().map(Message::Workspaces),
@@ -7723,7 +7805,7 @@ impl cosmic::Application for App {
                 }
             }),
         ];
-        if pinned_notifications {
+        if !self.mode_widgets {
             subs.push(notifications::subscription().map(Message::Notification));
         }
         // Our notifications' buttons heard only while one of them is out.

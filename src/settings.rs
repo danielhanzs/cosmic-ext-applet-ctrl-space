@@ -5225,6 +5225,7 @@ pub fn open(card: Option<&str>) {
         // The panel's connection is the applet's; the window gets the desktop's.
         .env_remove("WAYLAND_SOCKET")
         .env_remove("X_PRIVILEGED_WAYLAND_SOCKET")
+        .env_remove("COSMIC_NOTIFICATIONS")
         .env_remove("XDG_ACTIVATION_TOKEN")
         .env_remove("DESKTOP_STARTUP_ID");
     if crate::FORCED_TINY_SKIA.load(std::sync::atomic::Ordering::Relaxed) {

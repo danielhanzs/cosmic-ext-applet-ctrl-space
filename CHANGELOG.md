@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.4.4 — 2026-12-21
+
+- **Notifications work in Fullscreen mode and on the desktop.** The fullscreen
+  view and desktop widgets run in a separate process that couldn't share the
+  panel's private notifications socket, so the card showed *All caught up* even
+  when the panel had unread notifications (#33). The panel applet now mirrors
+  live notifications over D-Bus and handles actions (open, dismiss, snooze,
+  clear, mute) on their behalf.
+- **Window thumbnails in Fullscreen mode.** The Windows card now captures live
+  previews when opened in Fullscreen mode even if it isn't pinned to the
+  desktop.
+- **No duplicate background alerts.** Meeting, battery charge, AI usage,
+  weather, and pollen alerts now fire only from the panel applet, not a second
+  time from the desktop widgets process.
+
 ## 2.4.3 — 2026-12-19
 
 - **The .deb is here.** 2.4.2's release went up without it; this one has it,

@@ -173,6 +173,71 @@ pub fn load() -> Vec<Notification> {
     notifications
 }
 
+/// Snapshot format for mirroring live notifications from the panel applet to
+/// the `--widgets` daemon (preserves `key`, `restored`, and precomputed `otp`
+/// without changing the on-disk `notifications.json` schema).
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SyncedNotification {
+    id: u32,
+    app: String,
+    icon: String,
+    summary: String,
+    body: String,
+    actions: Vec<(String, String)>,
+    time: SystemTime,
+    restored: bool,
+    key: u64,
+    otp: Option<String>,
+}
+
+const MAX_SYNC_BYTES: usize = 2 * 1024 * 1024;
+
+pub fn encode_sync(notifications: &[Notification]) -> String {
+    let items: Vec<SyncedNotification> = notifications
+        .iter()
+        .map(|n| SyncedNotification {
+            id: n.id,
+            app: n.app.clone(),
+            icon: n.icon.clone(),
+            summary: n.summary.clone(),
+            body: n.body.clone(),
+            actions: n.actions.clone(),
+            time: n.time,
+            restored: n.restored,
+            key: n.key,
+            otp: n.otp.clone(),
+        })
+        .collect();
+    serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())
+}
+
+pub fn decode_sync(json: &str) -> Option<Vec<Notification>> {
+    if json.len() > MAX_SYNC_BYTES {
+        return None;
+    }
+    let items: Vec<SyncedNotification> = serde_json::from_str(json).ok()?;
+    Some(
+        items
+            .into_iter()
+            .take(50)
+            .map(|n| Notification {
+                id: n.id,
+                app: n.app,
+                icon: n.icon,
+                summary: n.summary,
+                body: n.body,
+                actions: n.actions,
+                time: n.time,
+                restored: n.restored,
+                transient: false,
+                key: n.key,
+                snoozed_until: None,
+                otp: n.otp,
+            })
+            .collect(),
+    )
+}
+
 pub fn save<'a>(notifications: impl IntoIterator<Item = &'a Notification>) {
     // A preview has none of the user's: saved, its empty list would be
     // written over theirs.
@@ -583,5 +648,28 @@ mod tests {
         assert_eq!(otp_code("Forum", "My opinion on build 20260401"), None);
         assert_eq!(otp_code("Update", "VSCode 1940213 released"), None);
         assert_eq!(otp_code("Post", "New postcode 123456 added"), None);
+    }
+
+    #[test]
+    fn sync_roundtrip_preserves_key_and_otp() {
+        let mut n = note("Thunderbird", 42);
+        n.id = 7;
+        n.key = 99;
+        n.restored = false;
+        n.body = "Your code is 482910".into();
+        n.otp = Some("482910".into());
+        n.actions = vec![("default".into(), "Open".into())];
+        n.transient = true;
+
+        let encoded = encode_sync(&[n]);
+        let decoded = decode_sync(&encoded).expect("decoded");
+        assert_eq!(decoded.len(), 1);
+        assert_eq!(decoded[0].id, 7);
+        assert_eq!(decoded[0].key, 99);
+        assert_eq!(decoded[0].otp.as_deref(), Some("482910"));
+        assert_eq!(decoded[0].actions, vec![("default".into(), "Open".into())]);
+        assert!(!decoded[0].transient);
+        assert!(decoded[0].snoozed_until.is_none());
+        assert!(decode_sync(&"x".repeat(MAX_SYNC_BYTES + 1)).is_none());
     }
 }
