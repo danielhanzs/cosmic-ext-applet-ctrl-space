@@ -779,6 +779,22 @@ impl Settings {
             );
         }
 
+        let mut opens = opens;
+        if !crate::platform::caps::caps().cosmic_config {
+            use crate::platform::placement::Corner;
+            opens = opens.add(
+                settings::item::builder(T.popup_corner).flex_control(segments(
+                    vec![
+                        (Corner::TopLeft, T.corner_top_left),
+                        (Corner::TopRight, T.corner_top_right),
+                        (Corner::BottomLeft, T.corner_bottom_left),
+                        (Corner::BottomRight, T.corner_bottom_right),
+                    ],
+                    p.popup_corner,
+                    |p, c| p.popup_corner = c,
+                )),
+            );
+        }
         vec![text::caption(T.popup_appearance_hint).into(), opens.into(), sizing.into()]
     }
 

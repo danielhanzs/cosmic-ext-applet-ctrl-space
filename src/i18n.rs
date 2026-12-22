@@ -711,6 +711,11 @@ strings!(
     usage_visibility,
     usage_display,
     usage_assistants,
+    popup_corner,
+    corner_top_left,
+    corner_top_right,
+    corner_bottom_left,
+    corner_bottom_right,
 );
 
 pub static T: LazyLock<Strings> = LazyLock::new(|| load(&LOADER));

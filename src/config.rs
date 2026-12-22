@@ -548,6 +548,7 @@ pub struct Prefs {
     /// Shown tiles, in order; the rest are hidden.
     pub tiles: Vec<Tile>,
     pub layout: Layout,
+    pub popup_corner: crate::platform::placement::Corner,
     pub clock: bool,
     /// Tiles shown as only their icon, a quarter wide.
     pub small: Vec<Tile>,
@@ -986,6 +987,7 @@ impl Default for Prefs {
             popup_layouts: Vec::new(),
             recent_files: crate::recent_files::RecentFilesPrefs::default(),
             recent_files_open: true,
+            popup_corner: crate::platform::placement::Corner::default(),
         }
     }
 }

@@ -8,6 +8,7 @@
 pub mod brightness;
 pub mod caps;
 pub mod commands;
+pub mod placement;
 pub mod theme;
 
 use std::collections::BTreeSet;
