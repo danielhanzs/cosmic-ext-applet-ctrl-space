@@ -18,5 +18,7 @@ sed "s/^Version:.*/Version:        ${version}/" packaging/rpm/ctrl-space.spec \
 git archive --format=tar.gz --prefix="ctrl-space-${version}/" HEAD \
     -o "$topdir/SOURCES/v${version}.tar.gz"
 
-rpmbuild --define "_topdir $topdir" -ba "$topdir/SPECS/ctrl-space.spec"
+RPMBUILD_FLAGS="${RPMBUILD_FLAGS:-}"
+# shellcheck disable=SC2086
+rpmbuild --define "_topdir $topdir" $RPMBUILD_FLAGS -ba "$topdir/SPECS/ctrl-space.spec"
 find "$topdir/RPMS" -name '*.rpm' -print

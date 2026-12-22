@@ -84,12 +84,22 @@ jobs:
     steps:
       - name: Install build dependencies
         run: |
-          dnf install -y git cargo rust rpm-build pkgconf-pkg-config libxkbcommon-devel wayland-devel
+          dnf install -y git gcc curl rpm-build pkgconf-pkg-config libxkbcommon-devel wayland-devel
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.TAG }}
+      - name: Trust workspace directory
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install Rust toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Build RPM
-        run: echo "RPM=$(scripts/build-rpm.sh | tail -n1)" >> "$GITHUB_ENV"
+        run: |
+          RPMBUILD_FLAGS="--nodeps" scripts/build-rpm.sh
+          RPM="$(find target/rpm/RPMS -name '*.rpm' | head -n1)"
+          [ -n "$RPM" ] || { echo "::error::No RPM produced"; exit 1; }
+          echo "RPM=$RPM" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-rpm
