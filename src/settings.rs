@@ -2248,6 +2248,7 @@ impl Settings {
             .into_iter()
             .filter(|t| match t {
                 Tile::Dnd => caps.dnd,
+                Tile::Dark => caps.dark_write,
                 Tile::Tiling => caps.tiling,
                 Tile::Workspaces => crate::platform::commands::resolve(crate::platform::commands::Action::Overview).is_some(),
                 Tile::Screenshot => crate::platform::commands::resolve(crate::platform::commands::Action::Screenshot).is_some(),

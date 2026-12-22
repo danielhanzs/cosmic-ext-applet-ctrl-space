@@ -1037,6 +1037,7 @@ pub enum Message {
     Changed(Source),
     AudioChanged,
     FlagsChanged,
+    PortalDark(bool),
     Network(Option<Network>),
     Bluetooth(Option<Bluetooth>),
     Battery(Option<BatteryState>, Vec<sys::Peripheral>),
@@ -1733,6 +1734,9 @@ impl App {
                 Task::none()
             }
             Tile::Dark => {
+                if !crate::platform::caps::caps().dark_write {
+                    return Task::none();
+                }
                 self.dark = !self.dark;
                 DARK.set(self.dark);
                 Task::none()
@@ -3600,6 +3604,7 @@ impl App {
         let caps = crate::platform::caps::caps();
         match tile {
             Tile::Dnd => caps.dnd,
+            Tile::Dark => caps.dark_write,
             Tile::Tiling => caps.tiling,
             Tile::Workspaces => crate::platform::commands::resolve(crate::platform::commands::Action::Overview).is_some(),
             Tile::Screenshot => crate::platform::commands::resolve(crate::platform::commands::Action::Screenshot).is_some(),
@@ -6357,6 +6362,15 @@ impl cosmic::Application for App {
                     });
                 }
             }
+            Message::PortalDark(dark) => {
+                self.dark = dark;
+                let theme = if dark {
+                    cosmic::theme::Theme::dark()
+                } else {
+                    cosmic::theme::Theme::light()
+                };
+                return cosmic::command::set_theme(theme);
+            }
             Message::FlagsChanged => {
                 self.apply_clock();
                 self.dnd = DND.get();
@@ -7903,6 +7917,9 @@ impl cosmic::Application for App {
                 }
             }),
         ];
+        if !crate::platform::caps::caps().cosmic_config {
+            subs.push(crate::platform::theme::color_scheme().map(Message::PortalDark));
+        }
         if let Some(crate::platform::brightness::Brightness::Backlight { device }) = crate::platform::brightness::backend() {
             subs.push(crate::platform::brightness::backlight_changes(device).map(|()| Message::Changed(Source::Brightness)));
         }

@@ -2154,6 +2154,9 @@ pub fn cosmic_clock() -> (Option<bool>, Option<u8>) {
 /// Fires when the COSMIC settings the tiles show change elsewhere
 /// (cosmic-comp's: the keyboard layouts), or its clock's.
 pub fn changes() -> cosmic::iced::Subscription<()> {
+    if !crate::platform::caps::caps().cosmic_config {
+        return cosmic::iced::Subscription::none();
+    }
     cosmic::iced::Subscription::run(|| watch(&[DND.0, DARK.0, AMPLIFY_SINK.0, "com.system76.CosmicComp", CLOCK]))
 }
 
