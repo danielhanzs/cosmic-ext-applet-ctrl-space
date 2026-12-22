@@ -9,7 +9,7 @@ license=('GPL-3.0-only')
 provides=('ctrl-space')
 conflicts=('ctrl-space')
 depends=('libxkbcommon' 'wayland' 'vulkan-icd-loader' 'glibc' 'gcc-libs')
-source=("ctrl-space-${pkgver}-x86_64.tar.gz::https://github.com/danielhanzs/ctrl-space/releases/download/v${pkgver}/ctrl-space-${pkgver}-x86_64.tar.gz")
+source=("ctrl-space-${pkgver}-x86_64.tar.gz::https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/releases/download/v${pkgver}/ctrl-space-${pkgver}-x86_64.tar.gz")
 sha256sums=('SKIP')
 
 package() {

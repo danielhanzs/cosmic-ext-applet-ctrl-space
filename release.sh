@@ -66,9 +66,11 @@ echo "   $current → $version"
 
 say "Bumping the version"
 if $dry; then
-    echo "   (dry run) Cargo.toml, Cargo.lock, metainfo release $version, manifest tag $tag"
+    echo "   (dry run) Cargo.toml, Cargo.lock, metainfo release $version, manifest tag $tag, AUR & RPM versions"
 else
     sed -i "0,/^version = \".*\"/s//version = \"$version\"/" Cargo.toml
+    sed -i "s/^pkgver=.*/pkgver=$version/" packaging/aur/PKGBUILD packaging/aur/PKGBUILD-bin
+    sed -i "s/^Version:.*/Version:        $version/" packaging/rpm/ctrl-space.spec
     cargo update -q --workspace --offline 2>/dev/null || cargo update -q --workspace
     VERSION="$version" TAG="$tag" NOTES="$notes" ID="$ID" python3 - <<'PY'
 import datetime, html, json, os, re

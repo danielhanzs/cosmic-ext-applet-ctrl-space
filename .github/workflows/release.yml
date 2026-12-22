@@ -1,0 +1,241 @@
+# Builds all release packages (.deb, .rpm, .tar.gz, .AppImage), publishes them
+# atomically to an immutable GitHub Release with SHA256SUMS.txt, and triggers
+# store publishers (AUR, Fedora COPR, openSUSE OBS). Snapcraft is intentionally
+# excluded.
+name: Release packages
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build and publish (e.g. v2.5.0)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  deb:
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libxkbcommon-dev libwayland-dev dpkg-dev
+      - name: Update Rust toolchain
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Check the apt repository's key is there
+        run: |
+          test -f data/apt/ctrl-space.asc || { echo "::error::No data/apt/ctrl-space.asc: the .deb wouldn't add the apt repository (docs/development.md#apt-repository)"; exit 1; }
+      - name: Build the .deb
+        run: echo "DEB=$(scripts/build-deb.sh | tail -n1)" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-deb
+          path: ${{ env.DEB }}
+
+  portable:
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libxkbcommon-dev libwayland-dev file
+      - name: Update Rust toolchain
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Build tarball
+        run: echo "TARBALL=$(scripts/build-tarball.sh | tail -n1)" >> "$GITHUB_ENV"
+      - name: Build AppImage
+        run: |
+          curl -fsSL -o /tmp/appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x /tmp/appimagetool
+          sudo mv /tmp/appimagetool /usr/local/bin/appimagetool
+          echo "APPIMAGE=$(SKIP_BUILD=1 scripts/build-appimage.sh | tail -n1)" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-portable
+          path: |
+            ${{ env.TARBALL }}
+            ${{ env.APPIMAGE }}
+
+  rpm:
+    runs-on: ubuntu-24.04
+    container: fedora:41
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Install build dependencies
+        run: |
+          dnf install -y git cargo rust rpm-build pkgconf-pkg-config libxkbcommon-devel wayland-devel
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+      - name: Build RPM
+        run: echo "RPM=$(scripts/build-rpm.sh | tail -n1)" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-rpm
+          path: ${{ env.RPM }}
+
+  # Releases in this repository are immutable: every asset must be attached
+  # in a single `gh release create` call.
+  publish-release:
+    needs: [deb, portable, rpm]
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-assets
+          sha256sum ./* > SHA256SUMS.txt
+          ls -lh
+          cat SHA256SUMS.txt
+      - name: Create or update draft GitHub Release
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+            exit 0
+          fi
+          awk -v v="${TAG#v}" '$1 == "##" && $2 == v { f = 1; next } $1 == "##" { f = 0 } f' CHANGELOG.md > notes.md
+          if [ -s notes.md ]; then notes="--notes-file=notes.md"; else notes="--generate-notes"; fi
+          gh release create "$TAG" release-assets/* --verify-tag --title "Ctrl Space ${TAG#v}" "$notes"
+
+  publish-aur:
+    needs: [publish-release]
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+      - name: Publish ctrl-space and ctrl-space-bin to AUR
+        run: |
+          if [ -z "$AUR_SSH_PRIVATE_KEY" ]; then
+            echo "::notice::AUR_SSH_PRIVATE_KEY secret not set; skipping AUR publish."
+            exit 0
+          fi
+          VERSION="${TAG#v}"
+          mkdir -p ~/.ssh
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/id_aur
+          chmod 600 ~/.ssh/id_aur
+          ssh-keyscan -H aur.archlinux.org >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/id_aur -o IdentitiesOnly=yes"
+          git config --global user.name "danielhanzs"
+          git config --global user.email "danielhanzs@users.noreply.github.com"
+
+          SRC_URL="https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/archive/refs/tags/${TAG}.tar.gz"
+          BIN_URL="https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/releases/download/${TAG}/ctrl-space-${VERSION}-x86_64.tar.gz"
+          SRC_SHA=$(curl -fsSL "$SRC_URL" | sha256sum | awk '{print $1}')
+          BIN_SHA=$(curl -fsSL "$BIN_URL" | sha256sum | awk '{print $1}')
+
+          publish_pkg() {
+            local pkg="$1" tmpl="$2" sha="$3"
+            local dir="/tmp/aur-${pkg}"
+            rm -rf "$dir"
+            git clone "ssh://aur@aur.archlinux.org/${pkg}.git" "$dir"
+            sed -e "s/^pkgver=.*/pkgver=${VERSION}/" \
+                -e "s/^pkgrel=.*/pkgrel=1/" \
+                -e "s/^sha256sums=.*/sha256sums=('${sha}')/" \
+                "$tmpl" > "$dir/PKGBUILD"
+            python3 - "$dir/PKGBUILD" "$dir/.SRCINFO" <<'PY'
+          import re, sys
+          src = open(sys.argv[1]).read()
+          def field(name):
+              m = re.search(rf"^{name}=(.*)$", src, re.M)
+              return m.group(1).strip().strip("'\"") if m else ""
+          def arr(name):
+              m = re.search(rf"^{name}=\((.*?)\)$", src, re.M | re.S)
+              if not m: return []
+              return [x.strip().strip("'\"") for x in re.findall(r"'[^']*'|\"[^\"]*\"|\S+", m.group(1))]
+          pkgver = field("pkgver")
+          lines = [
+              f"pkgbase = {field('pkgname')}",
+              f"\tpkgdesc = {field('pkgdesc')}",
+              f"\tpkgver = {pkgver}",
+              f"\tpkgrel = {field('pkgrel')}",
+              f"\turl = {field('url')}",
+          ]
+          for a in arr("arch"): lines.append(f"\tarch = {a}")
+          for l in arr("license"): lines.append(f"\tlicense = {l}")
+          for d in arr("makedepends"): lines.append(f"\tmakedepends = {d}")
+          for d in arr("depends"): lines.append(f"\tdepends = {d}")
+          for d in arr("optdepends"): lines.append(f"\toptdepends = {d}")
+          for d in arr("provides"): lines.append(f"\tprovides = {d}")
+          for d in arr("conflicts"): lines.append(f"\tconflicts = {d}")
+          for s in arr("source"):
+              s = s.replace("${pkgver}", pkgver).replace("$pkgver", pkgver).replace("$pkgname", field("pkgname"))
+              lines.append(f"\tsource = {s}")
+          for h in arr("sha256sums"): lines.append(f"\tsha256sums = {h}")
+          lines.append("")
+          lines.append(f"pkgname = {field('pkgname')}")
+          open(sys.argv[2], "w").write("\n".join(lines) + "\n")
+          PY
+            cd "$dir"
+            git add PKGBUILD .SRCINFO
+            if git diff --cached --quiet; then
+              echo "No AUR changes for $pkg"
+            else
+              git commit -m "Update ${pkg} to ${VERSION}"
+              git push origin HEAD:master
+            fi
+          }
+
+          publish_pkg "ctrl-space" "packaging/aur/PKGBUILD" "$SRC_SHA"
+          publish_pkg "ctrl-space-bin" "packaging/aur/PKGBUILD-bin" "$BIN_SHA"
+
+  publish-copr:
+    needs: [publish-release]
+    runs-on: ubuntu-24.04
+    env:
+      COPR_WEBHOOK_URL: ${{ secrets.COPR_WEBHOOK_URL }}
+    steps:
+      - name: Trigger Fedora COPR rebuild
+        run: |
+          if [ -z "$COPR_WEBHOOK_URL" ]; then
+            echo "::notice::COPR_WEBHOOK_URL secret not set; skipping COPR trigger."
+            exit 0
+          fi
+          curl -fsSL -X POST "$COPR_WEBHOOK_URL"
+
+  publish-obs:
+    needs: [publish-release]
+    runs-on: ubuntu-24.04
+    env:
+      OBS_WEBHOOK_URL: ${{ secrets.OBS_WEBHOOK_URL }}
+    steps:
+      - name: Trigger openSUSE OBS rebuild
+        run: |
+          if [ -z "$OBS_WEBHOOK_URL" ]; then
+            echo "::notice::OBS_WEBHOOK_URL secret not set; skipping OBS trigger."
+            exit 0
+          fi
+          curl -fsSL -X POST "$OBS_WEBHOOK_URL"

@@ -10,7 +10,7 @@ on:
     branches: [main]
     paths: [site/**, data/screenshots/**, data/demos/**, data/icons/**, scripts/build-apt-repo.sh, .github/workflows/pages.yml]
   workflow_run:
-    workflows: [Debian package]
+    workflows: [Release packages]
     types: [completed]
   workflow_dispatch:
 

@@ -7,7 +7,7 @@ Release:        1%{?dist}
 Summary:        Control center for COSMIC and standalone Wayland desktops
 License:        GPL-3.0-only
 URL:            https://ctrlspace.dhanzs.dev/
-Source0:        https://github.com/danielhanzs/ctrl-space/archive/refs/tags/v%{version}.tar.gz
+Source0:        https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/archive/refs/tags/v%{version}.tar.gz
 
 BuildRequires:  cargo
 BuildRequires:  rust >= 1.93
@@ -20,7 +20,7 @@ media controls, clipboard history and desktop widgets as a COSMIC panel applet
 or standalone on any Wayland compositor supporting zwlr_layer_shell_v1.
 
 %prep
-%autosetup -n ctrl-space-%{version}
+%autosetup -n cosmic-ext-applet-ctrl-space-%{version}
 
 %build
 cargo build --release --locked
