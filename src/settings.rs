@@ -2243,8 +2243,19 @@ impl Settings {
     /// The tiles not on the popup: all the others, the user's own and
     /// scenes among them.
     fn hidden_tiles(&self) -> Vec<Tile> {
+        let caps = crate::platform::caps::caps();
         Tile::ALL
             .into_iter()
+            .filter(|t| match t {
+                Tile::Dnd => caps.dnd,
+                Tile::Tiling => caps.tiling,
+                Tile::Workspaces => caps.cosmic_config,
+                Tile::Keyboard => caps.keyboard_layout,
+                Tile::Touchpad => caps.touchpad,
+                Tile::Displays => caps.displays,
+                Tile::Magnifier | Tile::InvertColors | Tile::HighContrast | Tile::ScreenReader => caps.a11y,
+                _ => true,
+            })
             .chain(self.custom.iter().map(|c| Tile::Custom(c.id)))
             .chain(self.prefs.scenes.iter().map(|s| Tile::Scene(s.id)))
             .filter(|t| !self.prefs.tiles.contains(t))

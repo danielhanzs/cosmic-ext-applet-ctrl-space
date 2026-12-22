@@ -2765,13 +2765,23 @@ impl App {
             Section::Vms => (self.vms_view(), Look::Padded),
             Section::Phone => (self.phone_view(), Look::Padded),
             Section::Tailscale => (self.tailscale_view(), Look::Flush),
-            Section::Clipboard => (self.clipboard_view(self.section_slots(Section::Clipboard)), Look::Flush),
+            Section::Clipboard => {
+                if !crate::platform::caps::caps().clipboard {
+                    return None;
+                }
+                (self.clipboard_view(self.section_slots(Section::Clipboard)), Look::Flush)
+            }
             Section::Git => (self.git_view(), Look::Padded),
             Section::Uptime => (self.uptime_view(), Look::Padded),
             Section::Backups => (self.backups_view(), Look::Padded),
             Section::HomeAssistant => (self.homeassistant_view(), Look::Padded),
             Section::Habits => (self.habits_view(), Look::Padded),
-            Section::Windows => (self.windows_view(self.section_slots(Section::Windows)), Look::Padded),
+            Section::Windows => {
+                if !crate::platform::caps::caps().windows {
+                    return None;
+                }
+                (self.windows_view(self.section_slots(Section::Windows)), Look::Padded)
+            }
             Section::RecentFiles => (self.recent_files_view(self.section_slots(Section::RecentFiles)), Look::Flush),
             Section::Script(id) => (self.script_view(id)?, Look::Padded),
             Section::Notes => (self.note_view(), Look::Padded),
@@ -3482,45 +3492,70 @@ impl App {
     /// Whether the usage limits are shown: on its card or as a desktop widget.
     /// A tiling page change, set where COSMIC keeps it and shown at once.
     fn windowing_changed(&mut self, change: Windowing) {
+        let caps = crate::platform::caps::caps();
         let send = |command| self.workspaces.as_ref().map(|tx| tx.send(command).is_ok()).unwrap_or(false);
         let w = &mut self.windowing;
         match change {
             Windowing::Current(on) => {
+                if !caps.tiling {
+                    return;
+                }
                 // No workspace protocol (another compositor): new workspaces, at least.
-                if !send(workspaces::Command::Tiling(on)) {
+                if !send(workspaces::Command::Tiling(on)) && caps.compositor_settings {
                     desktop::set_autotile(on);
                 }
                 self.tiling = Some(on);
             }
             Windowing::Space(id, on) => {
+                if !caps.tiling {
+                    return;
+                }
                 send(workspaces::Command::SpaceTiling(id, on));
                 if let Some(space) = self.spaces.iter_mut().find(|s| s.id == id) {
                     space.tiling = on;
                 }
             }
             Windowing::New(on) => {
+                if !caps.compositor_settings {
+                    return;
+                }
                 desktop::set_autotile(on);
                 send(workspaces::Command::EmptyTiling(on));
                 w.new_tiled = on;
             }
             Windowing::Hint(on) => {
+                if !caps.compositor_settings {
+                    return;
+                }
                 desktop::ACTIVE_HINT.set(on);
                 w.hint = on;
             }
             Windowing::HintSize(size) => {
+                if !caps.compositor_settings {
+                    return;
+                }
                 w.hint_size = size;
                 w.gap = w.gap.max(size);
                 desktop::set_hint_and_gap(w.hint_size, w.gap);
             }
             Windowing::Gap(gap) => {
+                if !caps.compositor_settings {
+                    return;
+                }
                 w.gap = gap.max(w.hint_size);
                 desktop::set_hint_and_gap(w.hint_size, w.gap);
             }
             Windowing::FocusFollowsCursor(on) => {
+                if !caps.compositor_settings {
+                    return;
+                }
                 desktop::FOCUS_FOLLOWS_CURSOR.set(on);
                 w.focus_follows_cursor = on;
             }
             Windowing::CursorFollowsFocus(on) => {
+                if !caps.compositor_settings {
+                    return;
+                }
                 desktop::CURSOR_FOLLOWS_FOCUS.set(on);
                 w.cursor_follows_focus = on;
             }
@@ -3556,7 +3591,15 @@ impl App {
 
     /// Whether a tile has something to work with here.
     fn available(&self, tile: Tile) -> bool {
+        let caps = crate::platform::caps::caps();
         match tile {
+            Tile::Dnd => caps.dnd,
+            Tile::Tiling => caps.tiling,
+            Tile::Workspaces => caps.cosmic_config,
+            Tile::Keyboard => caps.keyboard_layout,
+            Tile::Touchpad => caps.touchpad,
+            Tile::Displays => caps.displays,
+            Tile::Magnifier | Tile::InvertColors | Tile::HighContrast | Tile::ScreenReader => caps.a11y,
             Tile::GameMode => self.gamemode.is_some(),
             // Kept while one runs, so it can be stopped.
             Tile::Record => self.recorder || self.recording.is_some(),
@@ -3745,6 +3788,9 @@ impl App {
     /// a picture yet), where it is in sight: the compositor reads each
     /// window back for it, which no one should pay for a card not shown.
     fn capture_windows(&self, new: bool) {
+        if !crate::platform::caps::caps().thumbnails {
+            return;
+        }
         let in_open_popup = self.popup.is_some()
             && self.prefs.sections.contains(&Section::Windows)
             && !self.prefs.hidden_in_popup(Section::Windows);
@@ -4483,8 +4529,8 @@ impl cosmic::Application for App {
             player_wheeled: None,
             dnd: DND.get(),
             dark: DARK.get(),
-            amplify_sink: AMPLIFY_SINK.get(),
-            amplify_source: AMPLIFY_SOURCE.get(),
+            amplify_sink: crate::platform::caps::caps().amplify && AMPLIFY_SINK.get(),
+            amplify_source: crate::platform::caps::caps().amplify && AMPLIFY_SOURCE.get(),
             now: ZonedDateTime::now(),
             zone: None,
             selected: ZonedDateTime::now().date(),
@@ -5122,7 +5168,7 @@ impl cosmic::Application for App {
                     return Task::batch([looking, self.update(Message::Page(page))]);
                 }
                 self.bt_error = None;
-                if page == Page::Tiling {
+                if page == Page::Tiling && crate::platform::caps::caps().compositor_settings {
                     self.windowing = desktop::Windowing::read();
                 }
                 self.page = page;
@@ -6295,8 +6341,8 @@ impl cosmic::Application for App {
                 self.apply_clock();
                 self.dnd = DND.get();
                 self.dark = DARK.get();
-                self.amplify_sink = AMPLIFY_SINK.get();
-                self.amplify_source = AMPLIFY_SOURCE.get();
+                self.amplify_sink = crate::platform::caps::caps().amplify && AMPLIFY_SINK.get();
+                self.amplify_source = crate::platform::caps::caps().amplify && AMPLIFY_SOURCE.get();
                 // cosmic-comp's: the keyboard layouts, the touchpad, autotile.
                 self.layouts = keyboard::layouts();
                 self.touchpad = desktop::touchpad();
@@ -7696,11 +7742,11 @@ impl cosmic::Application for App {
             } else {
                 widgets::applet_subscription().map(Message::WidgetApplet)
             },
-            if pinned_controls { desktop::a11y().map(Message::A11y) } else { Subscription::none() },
-            if pinned_controls { desktop::screen_reader().map(Message::Reader) } else { Subscription::none() },
+            if pinned_controls && crate::platform::caps::caps().a11y { desktop::a11y().map(Message::A11y) } else { Subscription::none() },
+            if pinned_controls && crate::platform::caps::caps().a11y { desktop::screen_reader().map(Message::Reader) } else { Subscription::none() },
             workspaces::subscription().map(Message::Workspaces),
             iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick),
-            if self.mode.owns_session() && preview().is_none() && (self.prefs.sections.contains(&Section::Clipboard) || self.prefs.is_pinned(Section::Clipboard)) {
+            if self.mode.owns_session() && crate::platform::caps::caps().clipboard && preview().is_none() && (self.prefs.sections.contains(&Section::Clipboard) || self.prefs.is_pinned(Section::Clipboard)) {
                 crate::clipboard::subscription().map(Message::ClipboardRead)
             } else {
                 Subscription::none()

@@ -5,6 +5,8 @@
 //! Only modules under `src/platform/` inspect `Desktop` / `XDG_CURRENT_DESKTOP`;
 //! the rest of the app consumes `caps()` and factory outputs.
 
+pub mod caps;
+
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 

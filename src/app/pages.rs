@@ -541,27 +541,29 @@ impl App {
                     }
                     column = column.push(container(row.wrap().vertical_spacing(6)).padding([0, INSET, 4, INSET]));
                 }
-                let w = self.windowing;
-                column = column.push(container(widget::divider::horizontal::default()).padding([4, 14]));
-                column = column.push(container(text::heading(T.new_workspace)).padding([8, INSET, 4, INSET]));
-                column = column.push(self.item(named("view-grid-symbolic"), T.tiled, None, w.new_tiled, Some(Message::Windowing(Windowing::New(true)))));
-                column = column.push(self.item(named("window-restore-symbolic"), T.floating, None, !w.new_tiled, Some(Message::Windowing(Windowing::New(false)))));
-                column = column.push(container(widget::divider::horizontal::default()).padding([4, 14]));
-                let number = |label: &'static str, value: u32, min: u32, max: u32, set: fn(u32) -> Windowing| {
-                    widget::Row::new()
-                        .padding([4, INSET])
-                        .align_y(Alignment::Center)
-                        .push(text::body(label).width(Length::Fill))
-                        .push(widget::spin_button(value.to_string(), value, 1, min, max, move |v| Message::Windowing(set(v))))
-                };
-                column = column.push(container(switch(T.active_hint, w.hint, |on| Message::Windowing(Windowing::Hint(on)))).padding([8, INSET]));
-                if w.hint {
-                    column = column.push(number(T.hint_size, w.hint_size, 0, 64, Windowing::HintSize));
+                if crate::platform::caps::caps().compositor_settings {
+                    let w = self.windowing;
+                    column = column.push(container(widget::divider::horizontal::default()).padding([4, 14]));
+                    column = column.push(container(text::heading(T.new_workspace)).padding([8, INSET, 4, INSET]));
+                    column = column.push(self.item(named("view-grid-symbolic"), T.tiled, None, w.new_tiled, Some(Message::Windowing(Windowing::New(true)))));
+                    column = column.push(self.item(named("window-restore-symbolic"), T.floating, None, !w.new_tiled, Some(Message::Windowing(Windowing::New(false)))));
+                    column = column.push(container(widget::divider::horizontal::default()).padding([4, 14]));
+                    let number = |label: &'static str, value: u32, min: u32, max: u32, set: fn(u32) -> Windowing| {
+                        widget::Row::new()
+                            .padding([4, INSET])
+                            .align_y(Alignment::Center)
+                            .push(text::body(label).width(Length::Fill))
+                            .push(widget::spin_button(value.to_string(), value, 1, min, max, move |v| Message::Windowing(set(v))))
+                    };
+                    column = column.push(container(switch(T.active_hint, w.hint, |on| Message::Windowing(Windowing::Hint(on)))).padding([8, INSET]));
+                    if w.hint {
+                        column = column.push(number(T.hint_size, w.hint_size, 0, 64, Windowing::HintSize));
+                    }
+                    column = column.push(number(T.gaps, w.gap, w.hint_size, 500, Windowing::Gap));
+                    column = column.push(container(switch(T.focus_follows_cursor, w.focus_follows_cursor, |on| Message::Windowing(Windowing::FocusFollowsCursor(on)))).padding([8, INSET]));
+                    column = column.push(container(switch(T.cursor_follows_focus, w.cursor_follows_focus, |on| Message::Windowing(Windowing::CursorFollowsFocus(on)))).padding([8, INSET]));
+                    footer = Some((T.window_management_settings, &["window-management"]));
                 }
-                column = column.push(number(T.gaps, w.gap, w.hint_size, 500, Windowing::Gap));
-                column = column.push(container(switch(T.focus_follows_cursor, w.focus_follows_cursor, |on| Message::Windowing(Windowing::FocusFollowsCursor(on)))).padding([8, INSET]));
-                column = column.push(container(switch(T.cursor_follows_focus, w.cursor_follows_focus, |on| Message::Windowing(Windowing::CursorFollowsFocus(on)))).padding([8, INSET]));
-                footer = Some((T.window_management_settings, &["window-management"]));
             }
             Page::Password => column = column.push(container(self.password_page()).padding([0, 14])),
             Page::Main => {}

@@ -1363,6 +1363,7 @@ impl App {
                 .push(wheeled(slider.into(), value, 0.0, max, 0.05, set))
                 .push(percent(value))
         };
+        let caps = crate::platform::caps::caps();
         let mut column = self
             .card_head(named("audio-volume-high-symbolic"), T.section_audio, None)
             .spacing(6)
@@ -1374,8 +1375,10 @@ impl App {
                 self.amplify_sink,
                 Message::Volume,
             ))
-            .push(device(&self.audio.outputs, false))
-            .push(container(switch(T.amplification, self.amplify_sink, Message::AmplifySink)).padding([2, 4]));
+            .push(device(&self.audio.outputs, false));
+        if caps.amplify {
+            column = column.push(container(switch(T.amplification, self.amplify_sink, Message::AmplifySink)).padding([2, 4]));
+        }
         if !self.audio.inputs.is_empty() {
             let mic = if self.audio.mic_muted { "microphone-sensitivity-muted-symbolic" } else { "audio-input-microphone-symbolic" };
             column = column
@@ -1387,8 +1390,10 @@ impl App {
                     self.amplify_source,
                     Message::MicVolume,
                 ))
-                .push(device(&self.audio.inputs, true))
-                .push(container(switch(T.amplification, self.amplify_source, Message::AmplifySource)).padding([2, 4]));
+                .push(device(&self.audio.inputs, true));
+            if caps.amplify {
+                column = column.push(container(switch(T.amplification, self.amplify_source, Message::AmplifySource)).padding([2, 4]));
+            }
         }
         column.push(self.mixer()).into()
     }
@@ -2486,8 +2491,10 @@ impl App {
     /// app's icon until there is one), its name, a click bringing it up,
     /// and a button in its corner that closes it.
     pub(super) fn windows_view(&self, slots: usize) -> Element<'_, Message> {
+        let caps = crate::platform::caps::caps();
         let per_row = slots.clamp(1, 5);
-        let mut column = self.card_head(named("focus-windows-symbolic"), T.section_windows, Some(("windows", Message::WindowsCapture))).spacing(8);
+        let refresh = caps.thumbnails.then_some(("windows", Message::WindowsCapture));
+        let mut column = self.card_head(named("focus-windows-symbolic"), T.section_windows, refresh).spacing(8);
         if self.open_windows.is_empty() {
             return column.push(text::caption(T.windows_empty)).into();
         }
@@ -2496,9 +2503,13 @@ impl App {
             for win in group {
                 let app_icon = self.app_icon_for(&win.app_id).unwrap_or("application-x-executable-symbolic");
                 let icon_handle = icons::app_icon(app_icon);
-                let thumb: Element<'_, Message> = match self.window_thumbs.get(&win.id) {
-                    Some(handle) => iced::widget::image(handle.clone()).width(Length::Fill).height(Length::Fixed(92.0)).content_fit(iced::ContentFit::Contain).into(),
-                    None => container(icon::icon(icon_handle.clone()).size(32)).center_x(Length::Fill).center_y(Length::Fixed(92.0)).into(),
+                let thumb: Element<'_, Message> = if caps.thumbnails {
+                    match self.window_thumbs.get(&win.id) {
+                        Some(handle) => iced::widget::image(handle.clone()).width(Length::Fill).height(Length::Fixed(92.0)).content_fit(iced::ContentFit::Contain).into(),
+                        None => container(icon::icon(icon_handle.clone()).size(32)).center_x(Length::Fill).center_y(Length::Fixed(92.0)).into(),
+                    }
+                } else {
+                    container(icon::icon(icon_handle.clone()).size(32)).center_x(Length::Fill).center_y(Length::Fixed(92.0)).into()
                 };
                 let name = widget::Row::new()
                     .spacing(6)
@@ -2510,14 +2521,18 @@ impl App {
                     .padding(6)
                     .width(Length::Fill)
                     .class(style::window_tile(win.active))
-                    .on_press(Message::WindowActivate(win.id.clone()));
-                // The window is asked to close, as by its own button: an app with something unsaved asks back.
-                let close = button::custom(icon::from_name("window-close-symbolic").size(12))
-                    .padding(5)
-                    .class(theme::Button::Destructive)
-                    .on_press(Message::WindowClose(win.id.clone()));
-                let corner = container(widget::tooltip(close, text::caption(T.close), widget::tooltip::Position::Left)).width(Length::Fill).align_x(Alignment::End).padding([4, 4, 0, 0]);
-                row = row.push(iced::widget::stack![tile, corner].width(Length::Fill));
+                    .on_press_maybe(caps.window_actions.then(|| Message::WindowActivate(win.id.clone())));
+                if caps.window_actions {
+                    // The window is asked to close, as by its own button: an app with something unsaved asks back.
+                    let close = button::custom(icon::from_name("window-close-symbolic").size(12))
+                        .padding(5)
+                        .class(theme::Button::Destructive)
+                        .on_press(Message::WindowClose(win.id.clone()));
+                    let corner = container(widget::tooltip(close, text::caption(T.close), widget::tooltip::Position::Left)).width(Length::Fill).align_x(Alignment::End).padding([4, 4, 0, 0]);
+                    row = row.push(iced::widget::stack![tile, corner].width(Length::Fill));
+                } else {
+                    row = row.push(tile);
+                }
             }
             column = column.push(row.extend((group.len()..per_row).map(|_| widget::space().width(Length::Fill).into())));
         }
