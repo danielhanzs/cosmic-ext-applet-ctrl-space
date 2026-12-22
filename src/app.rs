@@ -1272,6 +1272,7 @@ pub enum Message {
     DesktopBounds(u32, u32),
     WindowResized(window::Id, iced::Size),
     LayerUnfocused(window::Id),
+    Tray(crate::tray::Event),
     WindowOpened(window::Id, iced::Size),
     /// Fallback timer to open a deferred GPU fullscreen surface if its named output isn't connected.
     PendingFullscreen,
@@ -7810,6 +7811,18 @@ impl cosmic::Application for App {
                     return self.close();
                 }
             }
+            Message::Tray(ev) => match ev {
+                crate::tray::Event::Activate { x, y } => {
+                    self.open_at = Some((x, y));
+                    return self.update(Message::Toggle);
+                }
+                crate::tray::Event::Settings => return self.update(Message::OpenSettings(None)),
+                crate::tray::Event::EditWidgets => return self.update(Message::OpenDesktopGrid),
+                crate::tray::Event::Quit => {
+                    self.save_note();
+                    std::process::exit(0);
+                }
+            },
             Message::PendingFullscreen => {
                 if self.mode.hosts_widgets()
                     && self.popup.is_none()
@@ -7988,6 +8001,9 @@ impl cosmic::Application for App {
                 }
             }),
         ];
+        if self.mode == Mode::Standalone {
+            subs.push(crate::tray::subscription().map(Message::Tray));
+        }
         if !crate::platform::caps::caps().cosmic_config {
             subs.push(crate::platform::theme::color_scheme().map(Message::PortalDark));
         }

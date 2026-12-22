@@ -53,6 +53,7 @@ mod sys;
 mod system;
 mod tailscale;
 mod tasks;
+mod tray;
 mod updates;
 mod uptime;
 mod usage;
