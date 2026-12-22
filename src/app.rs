@@ -2587,7 +2587,7 @@ impl App {
             let slider = widget::slider(0.05..=1.0, level, Message::SetBrightness).step(0.01_f32).on_release(Message::Released);
             // Screens finer than sound: 2% a notch.
             let slider = wheeled(slider.into(), level, 0.05, 1.0, 0.02, Message::SetBrightness);
-            column = column.push(line(brightness_icon(level), None, slider, level, None));
+            column = column.push(line(brightness_icon(level, crate::platform::caps::caps().cosmic_config), None, slider, level, None));
         }
         for m in &self.monitors {
             let level = m.level as f32 / m.max as f32;
@@ -4256,8 +4256,12 @@ fn stack<'a>(parts: Vec<Element<'a, Message>>, islands: bool, dense: bool) -> El
     if islands { column.into() } else { container(column).padding(if dense { 9 } else { 14 }).into() }
 }
 
-/// The screen brightness icon COSMIC's battery applet shows at this level.
-fn brightness_icon(level: f32) -> &'static str {
+/// The screen brightness icon COSMIC's battery applet shows at this level,
+/// falling back to the standard freedesktop name outside COSMIC.
+pub(crate) fn brightness_icon(level: f32, cosmic_icons: bool) -> &'static str {
+    if !cosmic_icons {
+        return "display-brightness-symbolic";
+    }
     match level {
         l if l < 0.011 => "cosmic-applet-battery-display-brightness-off-symbolic",
         l if l < 0.34 => "cosmic-applet-battery-display-brightness-low-symbolic",
@@ -7899,6 +7903,9 @@ impl cosmic::Application for App {
                 }
             }),
         ];
+        if let Some(crate::platform::brightness::Brightness::Backlight { device }) = crate::platform::brightness::backend() {
+            subs.push(crate::platform::brightness::backlight_changes(device).map(|()| Message::Changed(Source::Brightness)));
+        }
         if self.mode.owns_session() {
             subs.push(notifications::subscription().map(Message::Notification));
         }
@@ -8510,6 +8517,12 @@ mod tests {
         // A one-slot column takes two halves a row, a five-slot one all of these.
         assert_eq!(rows_with_cap(&tiles, &small, 2).iter().map(Vec::len).collect::<Vec<_>>(), [1, 2, 1, 1]);
         assert_eq!(rows_with_cap(&tiles, &small, 10).len(), 1);
+    }
+
+    #[test]
+    fn brightness_icon_falls_back() {
+        assert_eq!(brightness_icon(0.5, true), "cosmic-applet-battery-display-brightness-medium-symbolic");
+        assert_eq!(brightness_icon(0.5, false), "display-brightness-symbolic");
     }
 
     #[test]

@@ -802,20 +802,34 @@ trait SettingsDaemon {
 
 /// The screen's brightness, 0 to 1, if it can be set.
 pub async fn brightness() -> zbus::Result<Option<f32>> {
-    let conn = crate::bus::session().await?;
-    let daemon: SettingsDaemonProxy = proxy(&conn, None).await?;
-    let max = daemon.max_display_brightness().await?;
-    if max <= 0 {
-        return Ok(None);
+    use crate::platform::brightness::{Brightness, backend, read_device};
+    match backend() {
+        Some(Brightness::Cosmic) => {
+            let conn = crate::bus::session().await?;
+            let daemon: SettingsDaemonProxy = proxy(&conn, None).await?;
+            let max = daemon.max_display_brightness().await?;
+            if max <= 0 {
+                return Ok(None);
+            }
+            Ok(Some(daemon.display_brightness().await? as f32 / max as f32))
+        }
+        Some(Brightness::Backlight { device }) => Ok(read_device(device)),
+        None => Ok(None),
     }
-    Ok(Some(daemon.display_brightness().await? as f32 / max as f32))
 }
 
 pub async fn set_brightness(level: f32) -> zbus::Result<()> {
-    let conn = crate::bus::session().await?;
-    let daemon: SettingsDaemonProxy = proxy(&conn, None).await?;
-    let max = daemon.max_display_brightness().await?;
-    daemon.set_display_brightness((level * max as f32).round().max(1.0) as i32).await
+    use crate::platform::brightness::{Brightness, backend, set_backlight};
+    match backend() {
+        Some(Brightness::Cosmic) => {
+            let conn = crate::bus::session().await?;
+            let daemon: SettingsDaemonProxy = proxy(&conn, None).await?;
+            let max = daemon.max_display_brightness().await?;
+            daemon.set_display_brightness((level * max as f32).round().max(1.0) as i32).await
+        }
+        Some(Brightness::Backlight { device }) => set_backlight(device, level).await,
+        None => Ok(()),
+    }
 }
 
 // ---------------------------------------------------------------- changes
@@ -842,16 +856,21 @@ pub fn changes() -> Subscription<Source> {
             };
             // By path: zbus can't tell a well-known sender apart on its side,
             // so a sender rule would let every signal on the bus through.
-            let watch: [(&zbus::Connection, &str, Source); 7] = [
+            let mut watch: Vec<(&zbus::Connection, &str, Source)> = vec![
                 (&system, "/org/freedesktop/NetworkManager", Source::Network),
                 (&system, "/org/bluez", Source::Bluetooth),
                 (&system, "/org/freedesktop/UPower/devices", Source::Battery),
                 (&system, "/org/freedesktop/UPower/PowerProfiles", Source::Profiles),
                 (&system, "/net/hadess/PowerProfiles", Source::Profiles),
-                (&session, "/com/system76/CosmicSettingsDaemon", Source::Brightness),
                 // Bluetooth devices come and go through BlueZ's object manager at /.
                 (&system, "/", Source::Bluetooth),
             ];
+            if matches!(
+                crate::platform::brightness::backend(),
+                Some(crate::platform::brightness::Brightness::Cosmic)
+            ) {
+                watch.push((&session, "/com/system76/CosmicSettingsDaemon", Source::Brightness));
+            }
             let mut streams = Vec::new();
             for (conn, path, source) in watch {
                 let rule = MatchRule::builder().msg_type(zbus::message::Type::Signal);
