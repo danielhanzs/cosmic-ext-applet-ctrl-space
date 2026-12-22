@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.5.0 — 2026-12-22
+
+- **Standalone Wayland desktop support (`--standalone`).** Outside COSMIC, Ctrl
+  Space now runs as a single process with a StatusNotifierItem tray icon,
+  `zwlr_layer_shell_v1` popup, D-Bus `BecomeMonitor` notifications,
+  `GlobalShortcuts` portal support, and desktop widgets across any compatible
+  Wayland compositor. Dedicated backends cover **KDE Plasma 6 (Wayland)**,
+  **Sway**, **Hyprland**, **niri**, **Xfce 4.20+ (Wayland)**, **LXQt 2.x
+  (Wayland)**, **Budgie (Wayland)**, **labwc**, and **river**; **Wayfire** and
+  other wlroots compositors work automatically.
+- **Automatic system icon theme & cross-DE fallbacks.** Outside COSMIC, Ctrl
+  Space detects GTK4/GTK3, KDE (`kdeglobals`), and LXQt (`lxqt.conf`) icon
+  themes automatically and adds a multi-candidate Breeze / Adwaita symbolic
+  fallback chain plus a cached Adwaita symbolic safety net.
+- **Multi-distro packaging & automated publishing.** Unified release workflow
+  building `.deb`, `.rpm`, portable `.tar.gz`, and `.AppImage` with
+  `SHA256SUMS.txt`, plus AUR (`ctrl-space` / `ctrl-space-bin`), Fedora COPR,
+  openSUSE OBS, Nix flake (`flake.nix`), and Flathub auto-update metadata.
+- **93% lower standalone idle CPU.** Shared tray D-Bus connection, 15 s idle
+  tick interval, camera polling gated to open popup/pinned Island, and 60 Hz
+  spinner cap.
+
 ## 2.4.6 — 2026-12-21
 
 - **Ctrl+Space and the Super key open Ctrl Space again.** Since 2.2.4 a
