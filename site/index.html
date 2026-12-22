@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ctrl Space: quick settings and control center applet for the COSMIC desktop</title>
-<meta name="description" content="Ctrl Space (formerly Orbit) is a free, open-source quick settings applet for the COSMIC desktop (Pop!_OS and other Linux): toggles, sliders, calendar, weather, notifications and media in one popup, opened with Ctrl+Space.">
+<title>Ctrl Space: quick settings and control center for COSMIC &amp; Wayland desktops</title>
+<meta name="description" content="Ctrl Space (formerly Orbit) is a free, open-source quick settings and control center for COSMIC and Wayland desktops (KDE Plasma, Hyprland, Sway, niri, Wayfire, labwc, river, Xfce/LXQt/Budgie Wayland): toggles, sliders, calendar, weather, notifications and media in one popup, opened with Ctrl+Space.">
 <meta name="author" content="Dániel Hánzs">
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
 <meta name="theme-color" content="#f4f7f3" media="(prefers-color-scheme: light)">
@@ -14,16 +14,16 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Ctrl Space">
 <meta property="og:locale" content="en_US">
-<meta property="og:title" content="Ctrl Space: quick settings for the COSMIC desktop">
-<meta property="og:description" content="Quick toggles, sliders, calendar, weather, notifications and more, in one popup on your COSMIC panel, a Ctrl+Space away. Free and open source; formerly Orbit.">
+<meta property="og:title" content="Ctrl Space: quick settings for COSMIC &amp; Wayland desktops">
+<meta property="og:description" content="Quick toggles, sliders, calendar, weather, notifications and more, in one popup on COSMIC or standalone on KDE Plasma, Hyprland, Sway, niri and other Wayland desktops. Free and open source.">
 <meta property="og:url" content="https://ctrlspace.dhanzs.dev/">
 <meta property="og:image" content="https://ctrlspace.dhanzs.dev/screenshots/social.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Ctrl Space's popup on the COSMIC desktop: tiles, sliders, the calendar and the weather">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Ctrl Space: quick settings for the COSMIC desktop">
-<meta name="twitter:description" content="Quick toggles, sliders, calendar, weather, notifications and more, in one popup on your COSMIC panel, a Ctrl+Space away.">
+<meta name="twitter:title" content="Ctrl Space: quick settings for COSMIC &amp; Wayland desktops">
+<meta name="twitter:description" content="Quick toggles, sliders, calendar, weather, notifications and more, natively on COSMIC or standalone on KDE Plasma, Hyprland, Sway, niri and other Wayland desktops.">
 <meta name="twitter:image" content="https://ctrlspace.dhanzs.dev/screenshots/social.png">
 <script type="application/ld+json">
 {
@@ -31,7 +31,7 @@
   "@type": "SoftwareApplication",
   "name": "Ctrl Space",
   "alternateName": ["Ctrl Space for COSMIC", "cosmic-ext-applet-ctrl-space", "Orbit", "cosmic-ext-applet-orbit"],
-  "description": "A control panel applet for the COSMIC desktop: quick toggles, sliders, calendar, weather, notifications and what's playing in one popup on the panel, opened with Ctrl+Space. Called Orbit up to version 2.4.",
+  "description": "A control center for the COSMIC desktop and standalone Wayland desktops (KDE Plasma, Hyprland, Sway, niri, Wayfire, labwc, river, Xfce/LXQt/Budgie Wayland): quick toggles, sliders, calendar, weather, notifications and what's playing in one popup, opened with Ctrl+Space. Called Orbit up to version 2.4.",
   "url": "https://ctrlspace.dhanzs.dev/",
   "image": "https://ctrlspace.dhanzs.dev/screenshots/social.png",
   "screenshot": [
@@ -44,13 +44,13 @@
   ],
   "applicationCategory": "UtilitiesApplication",
   "applicationSubCategory": "Desktop applet",
-  "operatingSystem": "Linux with the COSMIC desktop 1.11 or newer",
-  "softwareVersion": "2.4.5",
-  "dateModified": "2026-12-18",
+  "operatingSystem": "Linux (COSMIC 1.11+, KDE Plasma Wayland, Hyprland, Sway, niri, Wayfire, labwc, river, Xfce/LXQt/Budgie Wayland)",
+  "softwareVersion": "2.4.6",
+  "dateModified": "2026-12-22",
   "releaseNotes": "https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/blob/main/CHANGELOG.md",
   "downloadUrl": "https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/releases",
   "installUrl": "https://ctrlspace.dhanzs.dev/#install",
-  "softwareRequirements": "COSMIC desktop 1.11 or newer (Wayland)",
+  "softwareRequirements": "Wayland compositor with zwlr_layer_shell_v1 (COSMIC 1.11+, KDE Plasma 6 Wayland, Sway, Hyprland, niri, Wayfire, labwc, river, Xfce/LXQt/Budgie Wayland)",
   "inLanguage": "en",
   "isAccessibleForFree": true,
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
@@ -121,7 +121,7 @@
       "name": "Which desktops and distributions does Ctrl Space run on?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Ctrl Space needs the COSMIC desktop 1.11 or newer on Wayland: Pop!_OS, or any other Linux distribution with COSMIC installed. It is a COSMIC panel applet and does not run on GNOME or KDE Plasma."
+        "text": "Ctrl Space runs natively as a panel applet on COSMIC 1.11+ and in standalone mode (ctrl-space --standalone) on any Wayland compositor supporting zwlr_layer_shell_v1: KDE Plasma 6 (Wayland), Hyprland, Sway, niri, Wayfire, labwc, river, Xfce 4.20+ Wayland, LXQt 2.x Wayland and Budgie Wayland. It does not support GNOME (Mutter), Pantheon or X11-only sessions."
       }
     },
     {
@@ -447,8 +447,8 @@
         </g>
       </svg>
     </div>
-    <h1>Your COSMIC panel, in <span class="shine">one popup</span></h1>
-    <p class="lead">Ctrl Space is a quick settings and control center applet for the COSMIC™ desktop. Quick toggles, sliders, your calendar, the weather, notifications and what's playing, one click or <kbd>Ctrl</kbd>+<kbd>Space</kbd> away. It follows your COSMIC theme.</p>
+    <h1>Your Wayland desktop, in <span class="shine">one popup</span></h1>
+    <p class="lead">Ctrl Space is a quick settings and control center for the COSMIC™ desktop and standalone Wayland desktops (KDE Plasma, Hyprland, Sway, niri, Wayfire, labwc, river, Xfce/LXQt/Budgie Wayland). Quick toggles, sliders, your calendar, the weather, notifications and what's playing, one click or <kbd>Ctrl</kbd>+<kbd>Space</kbd> away.</p>
     <div class="buttons">
       <a class="button primary" href="#install">Install from the COSMIC Store</a>
       <a class="button" href="https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space">Source on GitHub</a>
@@ -722,10 +722,10 @@
   <section id="install">
     <div class="wrap">
       <h2>Install</h2>
-      <p class="sub">Ctrl Space needs COSMIC 1.11 or newer.</p>
+      <p class="sub">Native on COSMIC 1.11+, or run <code>ctrl-space --standalone</code> on KDE Plasma Wayland, Hyprland, Sway, niri, Wayfire, labwc, river, Xfce 4.20+ Wayland, LXQt 2.x Wayland and Budgie Wayland.</p>
       <ol class="steps reveal">
-        <li><strong>Get it.</strong> Open the <strong>COSMIC Store</strong>, search for <strong>Ctrl Space</strong> and click <strong>Install</strong>. It's listed under <strong>Applets</strong>.</li>
-        <li><strong>Add it to the panel:</strong> COSMIC Settings → Desktop → Panel → Applets → Add applet → Ctrl Space.</li>
+        <li><strong>Get it.</strong> On COSMIC, open the <strong>COSMIC Store</strong> and install <strong>Ctrl Space</strong> (under <strong>Applets</strong>), or install the <code>.deb</code> (Debian/Ubuntu/Pop!_OS), <code>.rpm</code> (Fedora/openSUSE), AUR package (Arch), Nix flake, tarball or AppImage.</li>
+        <li><strong>Start it.</strong> On COSMIC: Settings → Desktop → Panel → Applets → Add applet → Ctrl Space. On other Wayland desktops: run <code>ctrl-space --standalone</code> (the <code>.deb</code> adds XDG autostart automatically, skipping COSMIC and GNOME).</li>
         <li><strong>Make it yours:</strong> click the pencil in the popup to choose its tiles, cards and layout.</li>
       </ol>
       <div class="two">
@@ -778,7 +778,7 @@ cd cosmic-ext-applet-ctrl-space
         </details>
         <details>
           <summary>Which desktops and distributions does Ctrl Space run on?</summary>
-          <p>Ctrl Space needs the COSMIC desktop 1.11 or newer on Wayland: Pop!_OS, or any other Linux distribution with COSMIC installed. It is a COSMIC panel applet and does not run on GNOME or KDE Plasma.</p>
+          <p>Ctrl Space runs natively as a panel applet on COSMIC 1.11+ and in standalone mode (<code>ctrl-space --standalone</code>) on any Wayland compositor supporting <code>zwlr_layer_shell_v1</code>: KDE Plasma 6 (Wayland), Hyprland, Sway, niri, Wayfire, labwc, river, Xfce 4.20+ Wayland, LXQt 2.x Wayland and Budgie Wayland. Packages cover Debian/Ubuntu/Pop!_OS (<code>.deb</code>), Fedora/openSUSE (<code>.rpm</code>), Arch (AUR), Nix/NixOS, tarball and AppImage. GNOME (Mutter), Pantheon and X11-only sessions are not supported.</p>
         </details>
         <details>
           <summary>How do I install Ctrl Space?</summary>

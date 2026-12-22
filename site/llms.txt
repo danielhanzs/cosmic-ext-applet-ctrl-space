@@ -1,17 +1,17 @@
 # Ctrl Space
 
-> Ctrl Space (cosmic-ext-applet-ctrl-space) is a free, open-source quick settings and control center applet for the COSMIC desktop on Linux (Pop!_OS and others). One popup on the panel holds quick toggles, sliders, a calendar, the weather, notifications, media controls, to-dos and developer cards. Written in Rust with libcosmic, licensed GPL-3.0, by Dániel Hánzs. Unofficial community project, not made or endorsed by System76.
+> Ctrl Space (cosmic-ext-applet-ctrl-space) is a free, open-source quick settings and control center for the COSMIC desktop and standalone Wayland desktops (KDE Plasma, Hyprland, Sway, niri, Wayfire, labwc, river, Xfce 4.20+ Wayland, LXQt 2.x Wayland, Budgie Wayland). One popup holds quick toggles, sliders, a calendar, the weather, notifications, media controls, to-dos and developer cards. Written in Rust with libcosmic, licensed GPL-3.0, by Dániel Hánzs. Unofficial community project, not made or endorsed by System76.
 
 ## Key facts
 
-- Name: Ctrl Space (called Orbit, `cosmic-ext-applet-orbit`, up to 2.4); opens with Ctrl+Space; application ID `io.github.danielhanzs.CosmicExtAppletCtrlSpace`; binary `cosmic-ext-applet-ctrl-space`
-- Latest version: 2.4.5, released 2026-12-21
-- Platform: Linux with the COSMIC desktop 1.11 or newer (Wayland)
+- Name: Ctrl Space (called Orbit, `cosmic-ext-applet-orbit`, up to 2.4); opens with Ctrl+Space; application ID `io.github.danielhanzs.CosmicExtAppletCtrlSpace`; binary `cosmic-ext-applet-ctrl-space` (symlink `ctrl-space` in `.deb`)
+- Latest version: 2.4.6, released 2026-12-21
+- Platform: Linux — native COSMIC 1.11+ panel applet, or `--standalone` on any Wayland compositor supporting `zwlr_layer_shell_v1` (KDE Plasma 6 Wayland, Hyprland, Sway, niri, Wayfire, labwc, river, Xfce 4.20+ Wayland, LXQt 2.x Wayland, Budgie Wayland). GNOME (Mutter), Pantheon and X11-only sessions are not supported.
 - Price: free; license: GNU GPL-3.0
 - Language: Rust (1.93 or newer to build); toolkit: libcosmic / iced
 - Translations: 76 languages
-- Install: COSMIC Store (Flatpak), listed under Applets; or build from source with `./install.sh`
-- After installing: COSMIC Settings → Desktop → Panel → Applets → Add applet → Ctrl Space
+- Install: COSMIC Store (Flatpak), `.deb` (Debian/Ubuntu/Pop!_OS), `.rpm` (Fedora/openSUSE), AUR (Arch), Nix flake, tarball, AppImage, or build from source with `./install.sh`
+- Starting: COSMIC Settings → Desktop → Panel → Applets → Add applet → Ctrl Space; elsewhere run `ctrl-space --standalone` (XDG autostart included in `.deb`)
 - Privacy: only the weather goes online (Open-Meteo, for the places you pick, no account); everything else stays on your computer
 - Author: Dániel Hánzs (GitHub: danielhanzs), https://dhanzs.dev
 

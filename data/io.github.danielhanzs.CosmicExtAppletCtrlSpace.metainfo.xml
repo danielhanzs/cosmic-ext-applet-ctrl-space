@@ -8,8 +8,8 @@
   <replaces>
     <id>io.github.danielhanzs.CosmicExtAppletOrbit</id>
   </replaces>
-  <summary>Control panel applet for the COSMIC™ desktop</summary>
-  <summary xml:lang="hu">Vezérlőpult applet a COSMIC™ asztali környezethez</summary>
+  <summary>Control panel for COSMIC™ and Wayland desktops</summary>
+  <summary xml:lang="hu">Vezérlőpult a COSMIC™ és más Wayland asztali környezetekhez</summary>
   <developer id="io.github.danielhanzs">
     <name>Dániel Hánzs</name>
   </developer>
@@ -18,7 +18,9 @@
   <description>
     <p>
       Quick toggles, sliders, a calendar with your synced events and a dynamic
-      island for what's playing, filming or recording — in one popup on the panel of the COSMIC™ desktop, following your theme.
+      island for what's playing, filming or recording — natively on the COSMIC™
+      panel, or standalone on any Wayland desktop supporting layer-shell (KDE
+      Plasma, Hyprland, Sway, niri, Wayfire, labwc, river, Xfce/LXQt/Budgie Wayland).
     </p>
     <p>Ctrl Space was called Orbit up to version 2.4. It is an independent project, not made or endorsed by System76.</p>
     <ul>
@@ -108,6 +110,11 @@
   </categories>
   <keywords>
     <keyword>COSMIC</keyword>
+    <keyword>Wayland</keyword>
+    <keyword>KDE</keyword>
+    <keyword>Hyprland</keyword>
+    <keyword>Sway</keyword>
+    <keyword>niri</keyword>
     <keyword>applet</keyword>
     <keyword>quick settings</keyword>
     <keyword>control center</keyword>

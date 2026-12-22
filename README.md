@@ -16,10 +16,12 @@
   </p>
 </div>
 
-Ctrl Space is a quick settings and control center applet for the COSMIC™ desktop.
-It puts quick toggles, sliders, your calendar, the weather, notifications and
-what's playing in one popup on your panel. It follows your COSMIC theme.
-Press **Ctrl+Space** anywhere to open it.
+Ctrl Space is a quick settings and control center for the COSMIC™ desktop and
+other Wayland desktops (KDE Plasma, Hyprland, Sway, niri, Wayfire, labwc,
+river, Xfce Wayland, LXQt Wayland and Budgie Wayland). It puts quick toggles,
+sliders, your calendar, the weather, notifications and what's playing in one
+popup — natively on the COSMIC panel, or standalone via a tray icon and
+`zwlr_layer_shell_v1` popup elsewhere. Press **Ctrl+Space** anywhere to open it.
 
 Ctrl Space was called **Orbit** up to version 2.4. Updating keeps your
 settings and its place on the panel.
@@ -215,8 +217,12 @@ Ctrl Space needs COSMIC 1.11 or newer. A few parts need extra packages:
 ### Other Wayland desktops
 
 Outside COSMIC, Ctrl Space runs standalone on any Wayland compositor that
-supports `zwlr_layer_shell_v1` (KDE Plasma, Hyprland, Sway, niri, labwc,
-Wayfire, river, etc.):
+supports `zwlr_layer_shell_v1`:
+
+- **Dedicated integrations:** KDE Plasma 6 (Wayland), Sway, Hyprland, niri,
+  Xfce 4.20+ (Wayland), LXQt 2.x (Wayland), Budgie (Wayland), labwc, river
+- **Automatic layer-shell mode (`Other`):** Wayfire and any other wlroots /
+  layer-shell compositor
 
 ```sh
 ctrl-space --standalone   # or: cosmic-ext-applet-ctrl-space --standalone
@@ -228,6 +234,15 @@ also attempts to register `Ctrl+Space` via the `GlobalShortcuts` portal).
 The `.deb` package installs `/usr/bin/ctrl-space` and an XDG autostart entry
 (`/etc/xdg/autostart/io.github.danielhanzs.CtrlSpace.Standalone.desktop`,
 `NotShowIn=COSMIC;GNOME;`).
+
+Outside COSMIC, Ctrl Space automatically detects the system icon theme
+(GTK4/GTK3 `settings.ini`, `kdeglobals`, `lxqt.conf`) and provides Breeze /
+Adwaita symbolic icon fallbacks.
+
+**Not supported:** GNOME (Mutter), Pantheon (Gala), and X11-only sessions
+(Cinnamon, MATE, Xfce X11, i3, bspwm, awesome, dwm, Openbox) lack
+`zwlr_layer_shell_v1`; on those desktops `--standalone` prints a message and
+exits cleanly with status `1`.
 
 Packaging is available for multiple Linux distributions:
 

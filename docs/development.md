@@ -271,6 +271,30 @@ If `zwlr_layer_shell_v1` is not advertised by the compositor (e.g. GNOME or
 X11), `--standalone` sends a desktop notification, prints a message to stderr,
 and exits with status `1`.
 
+### Platform backends (`src/platform/`)
+
+- `Desktop` detection: `Cosmic`, `Kde`, `Hyprland`, `Sway`, `Niri`, `Labwc`,
+  `Wayfire`, `River`, `Xfce`, `Lxqt`, `Budgie`, `Gnome`, `Other`.
+- Dedicated per-DE backends: commands (`commands.rs`), DND (`dnd.rs`: COSMIC,
+  KDE `Inhibit`/`UnInhibit`, Xfce `xfconf-query`, `swaync`, `mako`, `dunst`),
+  color scheme & icon theme auto-detection (`theme.rs`: GTK4/GTK3/KDE/LXQt
+  configs, `plasma-apply-colorscheme`, `xfconf-query`, `gsettings`), displays,
+  keyboard layouts, compositor settings, brightness (sysfs + PowerDevil),
+  Orca screen reader (`a11y.rs`), and `GlobalShortcuts` portal.
+- Multi-candidate icon fallback chain (`src/icons.rs`): tries the active theme
+  first, then Breeze / Adwaita / Freedesktop alternate names, then a cached
+  Adwaita symbolic SVG safety net.
+
+### Multi-DE VM verification
+
+Tested in Ubuntu 26.04.1 LTS KVM VMs (headless + virtio-GPU) with real
+Wayland compositors and icon themes (`Adwaita`, `Papirus-Dark`, `breeze-dark`):
+Sway 1.11, Wayfire 0.10, labwc 0.9.3, KWin Wayland (KDE), and GNOME
+(unsupported exit `rc=1`) all passed with zero panics, working `--toggle`
+open/close, live D-Bus `BecomeMonitor` notification capture, and ~39–41 MiB RSS.
+Hyprland 0.53.3 requires a full DRM/GPU backend beyond the headless VM
+(`CBackend::create() failed!`).
+
 ### Measured idle cost (COSMIC, 60 s, popup closed)
 
 Measured using `/proc/<pid>/stat` (`utime + stime` delta divided by `CLK_TCK`)
