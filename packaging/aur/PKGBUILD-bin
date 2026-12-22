@@ -1,6 +1,6 @@
 # Maintainer: Dániel Hánzs <danielhanzs@users.noreply.github.com>
 pkgname=ctrl-space-bin
-pkgver=2.4.6
+pkgver=2.5.0
 pkgrel=1
 pkgdesc="Control center for COSMIC and standalone Wayland desktops (prebuilt binary)"
 arch=('x86_64')
