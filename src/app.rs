@@ -906,6 +906,7 @@ pub enum Message {
     ShowQr(bool),
     Monitors(Vec<ddc::Monitor>),
     Displays(Vec<displays::Display>),
+    DndRead(Option<bool>),
     KeyboardLayoutsRead(Vec<keyboard::Layout>, Option<u32>),
     DisplayOn(String, bool),
     DisplayScale(String, f32),
@@ -1735,16 +1736,34 @@ impl App {
             }
             Tile::Dnd => {
                 self.dnd = !self.dnd;
-                DND.set(self.dnd);
-                Task::none()
+                let on = self.dnd;
+                if crate::platform::caps::caps().cosmic_config {
+                    DND.set(on);
+                    Task::none()
+                } else {
+                    fire(crate::platform::dnd::set(on))
+                }
             }
             Tile::Dark => {
                 if !crate::platform::caps::caps().dark_write {
                     return Task::none();
                 }
                 self.dark = !self.dark;
-                DARK.set(self.dark);
-                Task::none()
+                let dark = self.dark;
+                if crate::platform::caps::caps().cosmic_config {
+                    DARK.set(dark);
+                    Task::none()
+                } else {
+                    let theme = if dark {
+                        cosmic::theme::Theme::dark()
+                    } else {
+                        cosmic::theme::Theme::light()
+                    };
+                    Task::batch([
+                        fire(crate::platform::theme::set_dark(dark)),
+                        cosmic::command::set_theme(theme),
+                    ])
+                }
             }
             Tile::Airplane => {
                 let on = self.airplane();
@@ -2227,6 +2246,9 @@ impl App {
         // DNS, the charge limit, the keyboard's light and Game Mode: tiles and a slider.
         if shows(Section::Controls) || matches!(solo, Some(Solo::Page(_))) || (mode.has_panel() && !on_panel.is_empty()) {
             tasks.push(run(extras()));
+        }
+        if !crate::platform::caps::caps().cosmic_config && tiled(Tile::Dnd) {
+            tasks.push(run(async { Message::DndRead(crate::platform::dnd::read().await) }));
         }
         if tiled(Tile::Displays) || paged(Page::Displays) {
             tasks.push(run(async { Message::Displays(displays::list().await) }));
@@ -3699,11 +3721,19 @@ impl App {
     fn focus_dnd(&mut self) {
         let want = self.prefs.focus_dnd && self.pomodoro.running() && self.pomodoro.phase == pomodoro::Phase::Focus;
         if want && !self.dnd {
-            DND.set(true);
+            if crate::platform::caps::caps().cosmic_config {
+                DND.set(true);
+            } else {
+                tokio::spawn(crate::platform::dnd::set(true));
+            }
             self.dnd = true;
             self.dnd_for_focus = true;
         } else if !want && self.dnd_for_focus {
-            DND.set(false);
+            if crate::platform::caps::caps().cosmic_config {
+                DND.set(false);
+            } else {
+                tokio::spawn(crate::platform::dnd::set(false));
+            }
             self.dnd = false;
             self.dnd_for_focus = false;
         }
@@ -5481,6 +5511,8 @@ impl cosmic::Application for App {
                     self.wifi_unshared = Some(ssid);
                 }
             },
+            Message::DndRead(Some(on)) => self.dnd = on,
+            Message::DndRead(None) => {}
             Message::Displays(displays) => self.displays = displays,
             Message::DisplayOn(name, on) => {
                 return run(async move {

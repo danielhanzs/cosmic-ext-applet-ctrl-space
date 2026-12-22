@@ -55,8 +55,8 @@ pub fn caps_for(e: &Env) -> Caps {
         thumbnails: e.has("ext_image_copy_capture_manager_v1")
             && e.has("ext_foreign_toplevel_image_capture_source_manager_v1"),
         clipboard: e.has("zwlr_data_control_manager_v1"),
-        dnd: false,
-        dark_write: false,
+        dnd: super::dnd::backend_for(e.desktop, &super::commands::on_path).is_some(),
+        dark_write: super::theme::write_backend_for(e.desktop, &super::commands::on_path).is_some(),
         amplify: false,
         compositor_settings: false,
         a11y: false,

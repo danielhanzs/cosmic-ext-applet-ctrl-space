@@ -6,6 +6,48 @@ use cosmic::iced::{Subscription, stream};
 use futures::{SinkExt, StreamExt};
 use zbus::{MatchRule, MessageStream, OwnedVariant, Variant};
 
+use super::{Desktop, commands::on_path, env};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DarkWriteBackend {
+    Cosmic,
+    Kde,
+    Gsettings,
+}
+
+pub fn write_backend_for(desktop: Desktop, have: &dyn Fn(&str) -> bool) -> Option<DarkWriteBackend> {
+    match desktop {
+        Desktop::Cosmic => Some(DarkWriteBackend::Cosmic),
+        Desktop::Kde if have("plasma-apply-colorscheme") => Some(DarkWriteBackend::Kde),
+        _ if have("gsettings") => Some(DarkWriteBackend::Gsettings),
+        _ => None,
+    }
+}
+
+pub fn write_backend() -> Option<DarkWriteBackend> {
+    write_backend_for(env().desktop, &on_path)
+}
+
+pub async fn set_dark(dark: bool) {
+    match write_backend() {
+        Some(DarkWriteBackend::Cosmic) => crate::config::DARK.set(dark),
+        Some(DarkWriteBackend::Kde) => {
+            let scheme = if dark { "BreezeDark" } else { "BreezeLight" };
+            _ = crate::host::output("plasma-apply-colorscheme", &[scheme], 10).await;
+        }
+        Some(DarkWriteBackend::Gsettings) => {
+            let value = if dark { "prefer-dark" } else { "prefer-light" };
+            _ = crate::host::output(
+                "gsettings",
+                &["set", "org.gnome.desktop.interface", "color-scheme", value],
+                10,
+            )
+            .await;
+        }
+        None => {}
+    }
+}
+
 /// Converts `org.freedesktop.appearance.color-scheme` portal value:
 /// `1` = prefer dark, `2` = prefer light, `0` / other = no preference.
 pub fn is_dark(value: u32) -> Option<bool> {
@@ -92,5 +134,19 @@ mod tests {
         assert_eq!(is_dark(1), Some(true));
         assert_eq!(is_dark(2), Some(false));
         assert_eq!(is_dark(0), None);
+    }
+
+    #[test]
+    fn dark_write_backend_selection() {
+        assert_eq!(write_backend_for(Desktop::Cosmic, &|_| false), Some(DarkWriteBackend::Cosmic));
+        assert_eq!(
+            write_backend_for(Desktop::Kde, &|p| p == "plasma-apply-colorscheme"),
+            Some(DarkWriteBackend::Kde)
+        );
+        assert_eq!(
+            write_backend_for(Desktop::Sway, &|p| p == "gsettings"),
+            Some(DarkWriteBackend::Gsettings)
+        );
+        assert_eq!(write_backend_for(Desktop::Sway, &|_| false), None);
     }
 }
