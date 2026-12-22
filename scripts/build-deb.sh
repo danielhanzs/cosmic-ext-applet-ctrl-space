@@ -15,6 +15,8 @@ cargo build --release --locked
 root="$PWD/target/debian/root"
 rm -rf "$root"
 install -Dm0755 "target/release/$bin" "$root/usr/bin/$bin"
+ln -s "$bin" "$root/usr/bin/ctrl-space"
+install -Dm0644 "data/io.github.danielhanzs.CtrlSpace.Standalone.desktop" "$root/etc/xdg/autostart/io.github.danielhanzs.CtrlSpace.Standalone.desktop"
 mkdir -p "$root/usr/share/applications"
 sed "s|@bindir@|/usr/bin|" "data/$id.desktop.in" > "$root/usr/share/applications/$id.desktop"
 for icon in data/icons/scalable/apps/*.svg; do

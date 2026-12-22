@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Ctrl Space
+Exec=cosmic-ext-applet-ctrl-space --standalone
+NotShowIn=COSMIC;GNOME;
+X-GNOME-Autostart-enabled=true
+NoDisplay=true
