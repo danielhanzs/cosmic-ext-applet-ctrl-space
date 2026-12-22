@@ -141,6 +141,7 @@ jobs:
 
   publish-aur:
     needs: [publish-release]
+    continue-on-error: true
     runs-on: ubuntu-24.04
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
@@ -226,6 +227,7 @@ jobs:
 
   publish-copr:
     needs: [publish-release]
+    continue-on-error: true
     runs-on: ubuntu-24.04
     env:
       COPR_WEBHOOK_URL: ${{ secrets.COPR_WEBHOOK_URL }}
@@ -240,6 +242,7 @@ jobs:
 
   publish-obs:
     needs: [publish-release]
+    continue-on-error: true
     runs-on: ubuntu-24.04
     env:
       OBS_WEBHOOK_URL: ${{ secrets.OBS_WEBHOOK_URL }}
