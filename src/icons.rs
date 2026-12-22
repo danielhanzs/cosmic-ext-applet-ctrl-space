@@ -25,29 +25,61 @@ pub fn app_icon(name: &str) -> icon::Handle {
     named_cached(name, false)
 }
 
-/// Freedesktop/Adwaita fallback names for COSMIC-only symbolic icons.
-pub fn fallback_name(name: &str) -> Option<&'static str> {
+/// Alternate icon names (KDE Breeze, Adwaita/Freedesktop) for icons that
+/// differ or are absent in non-COSMIC icon themes.
+pub fn fallback_names(name: &str) -> &'static [&'static str] {
     match name {
-        "accessories-screenshot-symbolic" => Some("camera-photo-symbolic"),
-        "edit-symbolic" => Some("document-edit-symbolic"),
-        "emblem-ok-symbolic" => Some("object-select-symbolic"),
-        "grip-lines-symbolic" => Some("list-drag-handle-symbolic"),
-        "image-red-eye-symbolic" => Some("night-light-symbolic"),
-        "laptop-symbolic" => Some("computer-symbolic"),
-        "network-disconnected-symbolic" => Some("network-offline-symbolic"),
-        "network-wireless-disconnected-symbolic" => Some("network-wireless-offline-symbolic"),
-        "notification-disabled-symbolic" => Some("notifications-disabled-symbolic"),
-        "notification-new-symbolic" | "notification-symbolic" => Some("preferences-system-notifications-symbolic"),
-        "preferences-appearance-symbolic" => Some("preferences-desktop-appearance-symbolic"),
-        "preferences-panel-symbolic" => Some("view-grid-symbolic"),
-        "system-suspend-symbolic" => Some("weather-clear-night-symbolic"),
-        "utilities-system-monitor-symbolic" => Some("applications-system-symbolic"),
+        "bluetooth-disabled-symbolic" | "bluetooth-active-symbolic" => {
+            &["network-bluetooth-symbolic", "preferences-system-bluetooth-symbolic"]
+        }
+        "airplane-mode-symbolic" => &["network-flightmode-on-symbolic"],
+        "notification-new-symbolic" => &[
+            "notification-active-symbolic",
+            "preferences-system-notifications-symbolic",
+            "notifications-symbolic",
+        ],
+        "notification-symbolic" => &["notifications-symbolic", "preferences-system-notifications-symbolic"],
+        "notification-disabled-symbolic" => &["notifications-disabled-symbolic"],
+        "accessories-screenshot-symbolic" => &["camera-photo-symbolic"],
+        "edit-symbolic" => &["document-edit-symbolic"],
+        "emblem-ok-symbolic" => &["object-select-symbolic"],
+        "grip-lines-symbolic" => &["list-drag-handle-symbolic"],
+        "image-red-eye-symbolic" => &["night-light-symbolic"],
+        "laptop-symbolic" => &["computer-symbolic"],
+        "network-disconnected-symbolic" => &["network-offline-symbolic"],
+        "network-wireless-disconnected-symbolic" => &["network-wireless-offline-symbolic"],
+        "preferences-appearance-symbolic" => &["preferences-desktop-appearance-symbolic"],
+        "preferences-panel-symbolic" => &["view-grid-symbolic"],
+        "system-suspend-symbolic" => &["weather-clear-night-symbolic"],
+        "utilities-system-monitor-symbolic" => &["applications-system-symbolic"],
         "cosmic-applet-battery-display-brightness-high-symbolic"
         | "cosmic-applet-battery-display-brightness-medium-symbolic"
         | "cosmic-applet-battery-display-brightness-low-symbolic"
-        | "cosmic-applet-battery-display-brightness-off-symbolic" => Some("display-brightness-symbolic"),
-        _ => None,
+        | "cosmic-applet-battery-display-brightness-off-symbolic" => &["display-brightness-symbolic"],
+        _ => &[],
     }
+}
+
+fn adwaita_symbolic_path(name: &str) -> Option<std::path::PathBuf> {
+    static INDEX: LazyLock<HashMap<String, std::path::PathBuf>> = LazyLock::new(|| {
+        fn walk(dir: &std::path::Path, out: &mut HashMap<String, std::path::PathBuf>) {
+            let Ok(entries) = std::fs::read_dir(dir) else { return };
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|e| e == "svg")
+                    && let Some(stem) = p.file_stem().and_then(|s| s.to_str())
+                {
+                    out.entry(stem.to_string()).or_insert(p);
+                }
+            }
+        }
+        let mut map = HashMap::new();
+        walk(std::path::Path::new("/usr/share/icons/Adwaita/symbolic"), &mut map);
+        map
+    });
+    INDEX.get(name).cloned()
 }
 
 fn named_cached(name: &str, symbolic: bool) -> icon::Handle {
@@ -58,13 +90,26 @@ fn named_cached(name: &str, symbolic: bool) -> icon::Handle {
     if cache.len() >= 512 {
         cache.clear();
     }
-    let resolved = if icon::from_name(name.to_string()).fallback(None).path().is_some() {
-        name
+    let has_exact = icon::from_name(name.to_string()).fallback(None).path().is_some();
+    let handle = if has_exact {
+        let builder = icon::from_name(name.to_string());
+        if symbolic { builder.symbolic(true).handle() } else { builder.handle() }
+    } else if let Some(cand) = fallback_names(name)
+        .iter()
+        .copied()
+        .find(|c| icon::from_name((*c).to_string()).fallback(None).path().is_some())
+    {
+        let builder = icon::from_name(cand.to_string());
+        if symbolic { builder.symbolic(true).handle() } else { builder.handle() }
+    } else if symbolic
+        && let Some(path) = adwaita_symbolic_path(name)
+            .or_else(|| fallback_names(name).iter().find_map(|c| adwaita_symbolic_path(c)))
+    {
+        icon::from_path(path).symbolic(true)
     } else {
-        fallback_name(name).unwrap_or(name)
+        let builder = icon::from_name(name.to_string());
+        if symbolic { builder.symbolic(true).handle() } else { builder.handle() }
     };
-    let builder = icon::from_name(resolved.to_string());
-    let handle = if symbolic { builder.symbolic(true).handle() } else { builder.handle() };
     cache.insert((name.to_string(), symbolic), handle.clone());
     handle
 }
@@ -270,15 +315,20 @@ mod tests {
         // Names that are not Ctrl Space's to draw: an example of what a script
         // card may say, an app's icon in made-up data, a test's.
         let others = ["drive-harddisk-symbolic", "web-browser-symbolic", "chat-symbolic", "mail-message-new-symbolic"];
-        // Freedesktop/Adwaita fallback targets inside `fallback_name` (only used when Cosmic lacks the icon).
-        let adwaita_targets = [
+        // Freedesktop/Adwaita/Breeze fallback targets inside `fallback_names` (only used when the active theme lacks the icon).
+        let fallback_targets = [
             "document-edit-symbolic",
             "list-drag-handle-symbolic",
+            "network-bluetooth-symbolic",
+            "network-flightmode-on-symbolic",
             "network-offline-symbolic",
             "network-wireless-offline-symbolic",
             "night-light-symbolic",
+            "notification-active-symbolic",
             "notifications-disabled-symbolic",
+            "notifications-symbolic",
             "preferences-desktop-appearance-symbolic",
+            "preferences-system-bluetooth-symbolic",
         ];
         fn sources(folder: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
             for entry in std::fs::read_dir(folder).expect("the source folder").flatten() {
@@ -301,7 +351,7 @@ mod tests {
                 let name = &text[start + 1..end + "-symbolic".len()];
                 let plain = !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
                 let in_icons_rs = file.file_name().is_some_and(|n| n == "icons.rs");
-                if !plain || others.contains(&name) || (in_icons_rs && adwaita_targets.contains(&name)) {
+                if !plain || others.contains(&name) || (in_icons_rs && fallback_targets.contains(&name)) {
                     continue;
                 }
                 if icon::from_name(name).fallback(None).path().is_none() {
@@ -352,6 +402,9 @@ mod tests {
         let mut adwaita = std::collections::HashSet::new();
         collect(root, &mut adwaita);
         let sources = [
+            "bluetooth-disabled-symbolic",
+            "bluetooth-active-symbolic",
+            "airplane-mode-symbolic",
             "accessories-screenshot-symbolic",
             "edit-symbolic",
             "emblem-ok-symbolic",
@@ -373,8 +426,12 @@ mod tests {
             "cosmic-applet-battery-display-brightness-off-symbolic",
         ];
         for src in sources {
-            let fb = fallback_name(src).expect("fallback mapping");
-            assert!(adwaita.contains(fb), "missing Adwaita fallback '{fb}' for '{src}'");
+            let fbs = fallback_names(src);
+            assert!(!fbs.is_empty(), "missing fallback mapping for '{src}'");
+            assert!(
+                adwaita.contains(src) || fbs.iter().any(|fb| adwaita.contains(*fb)),
+                "no Adwaita icon found for '{src}' or its fallbacks {fbs:?}"
+            );
         }
     }
 
