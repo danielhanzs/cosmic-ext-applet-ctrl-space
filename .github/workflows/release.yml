@@ -123,6 +123,8 @@ jobs:
           merge-multiple: true
       - name: Generate SHA256SUMS.txt
         run: |
+          find release-assets -mindepth 2 -type f -exec mv -t release-assets/ {} +
+          find release-assets -mindepth 1 -type d -empty -delete
           cd release-assets
           sha256sum ./* > SHA256SUMS.txt
           ls -lh
