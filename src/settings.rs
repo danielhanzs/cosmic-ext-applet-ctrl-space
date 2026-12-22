@@ -2271,7 +2271,8 @@ impl Settings {
                 Tile::Keyboard => caps.keyboard_layout,
                 Tile::Touchpad => caps.touchpad,
                 Tile::Displays => caps.displays,
-                Tile::Magnifier | Tile::InvertColors | Tile::HighContrast | Tile::ScreenReader => caps.a11y,
+                Tile::Magnifier | Tile::InvertColors | Tile::HighContrast => caps.a11y,
+                Tile::ScreenReader => caps.screen_reader,
                 _ => true,
             })
             .chain(self.custom.iter().map(|c| Tile::Custom(c.id)))

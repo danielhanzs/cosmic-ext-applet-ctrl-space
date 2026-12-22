@@ -908,6 +908,7 @@ pub enum Message {
     Displays(Vec<displays::Display>),
     DndRead(Option<bool>),
     TouchpadRead(Option<bool>),
+    ScreenReaderRead(Option<bool>),
     KeyboardLayoutsRead(Vec<keyboard::Layout>, Option<u32>),
     DisplayOn(String, bool),
     DisplayScale(String, f32),
@@ -1795,11 +1796,17 @@ impl App {
                 Task::none()
             }
             Tile::ScreenReader => {
-                if let (Some(tx), Some(on)) = (&self.reader, self.screen_reader) {
-                    _ = tx.send(desktop::ReaderRequest::ScreenReader(!on));
-                    self.screen_reader = Some(!on);
+                if crate::platform::caps::caps().cosmic_config {
+                    if let (Some(tx), Some(on)) = (&self.reader, self.screen_reader) {
+                        _ = tx.send(desktop::ReaderRequest::ScreenReader(!on));
+                        self.screen_reader = Some(!on);
+                    }
+                    Task::none()
+                } else {
+                    let next = !self.screen_reader.unwrap_or(false);
+                    self.screen_reader = Some(next);
+                    fire(crate::platform::a11y::set_screen_reader(next))
                 }
-                Task::none()
             }
             Tile::HighContrast => {
                 desktop::set_high_contrast(!self.core.system_theme().cosmic().is_high_contrast);
@@ -2251,6 +2258,9 @@ impl App {
         // DNS, the charge limit, the keyboard's light and Game Mode: tiles and a slider.
         if shows(Section::Controls) || matches!(solo, Some(Solo::Page(_))) || (mode.has_panel() && !on_panel.is_empty()) {
             tasks.push(run(extras()));
+        }
+        if !crate::platform::caps::caps().cosmic_config && tiled(Tile::ScreenReader) {
+            tasks.push(run(async { Message::ScreenReaderRead(crate::platform::a11y::read_screen_reader().await) }));
         }
         if !crate::platform::caps::caps().cosmic_config && tiled(Tile::Touchpad) {
             tasks.push(run(async { Message::TouchpadRead(crate::platform::compositor::read_touchpad().await) }));
@@ -3723,7 +3733,8 @@ impl App {
             Tile::Keyboard => caps.keyboard_layout,
             Tile::Touchpad => caps.touchpad,
             Tile::Displays => caps.displays,
-            Tile::Magnifier | Tile::InvertColors | Tile::HighContrast | Tile::ScreenReader => caps.a11y,
+            Tile::Magnifier | Tile::InvertColors | Tile::HighContrast => caps.a11y,
+            Tile::ScreenReader => caps.screen_reader,
             Tile::GameMode => self.gamemode.is_some(),
             // Kept while one runs, so it can be stopped.
             Tile::Record => self.recorder || self.recording.is_some(),
@@ -5553,6 +5564,11 @@ impl cosmic::Application for App {
                     self.wifi_unshared = Some(ssid);
                 }
             },
+            Message::ScreenReaderRead(on) => {
+                if on.is_some() {
+                    self.screen_reader = on;
+                }
+            }
             Message::TouchpadRead(on) => {
                 if on.is_some() {
                     self.touchpad = on;

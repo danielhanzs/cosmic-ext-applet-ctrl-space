@@ -21,6 +21,7 @@ pub struct Caps {
     pub amplify: bool,
     pub compositor_settings: bool,
     pub a11y: bool,
+    pub screen_reader: bool,
     pub touchpad: bool,
     pub displays: bool,
 }
@@ -41,6 +42,7 @@ pub fn caps_for(e: &Env) -> Caps {
             amplify: true,
             compositor_settings: true,
             a11y: true,
+            screen_reader: true,
             touchpad: true,
             displays: true,
         };
@@ -60,6 +62,7 @@ pub fn caps_for(e: &Env) -> Caps {
         amplify: false,
         compositor_settings: super::compositor::backend_for(e.desktop, &super::commands::on_path).is_some(),
         a11y: false,
+        screen_reader: true,
         touchpad: super::compositor::backend_for(e.desktop, &super::commands::on_path).is_some(),
         displays: super::displays::backend_for(e.desktop, &super::commands::on_path).is_some(),
     }
