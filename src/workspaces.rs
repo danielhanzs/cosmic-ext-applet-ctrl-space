@@ -38,6 +38,10 @@ use cosmic::{
                     foreign_toplevel_list::v1::client::ext_foreign_toplevel_handle_v1,
                     workspace::v1::client::ext_workspace_handle_v1,
                 },
+                protocols_wlr::foreign_toplevel::v1::client::{
+                    zwlr_foreign_toplevel_handle_v1::{self, ZwlrForeignToplevelHandleV1},
+                    zwlr_foreign_toplevel_manager_v1::{self, ZwlrForeignToplevelManagerV1},
+                },
             },
             registry::{ProvidesRegistryState, RegistryState},
             seat::{Capability, SeatHandler, SeatState},
@@ -46,7 +50,7 @@ use cosmic::{
         toplevel_info::{ToplevelInfoHandler, ToplevelInfoState},
         toplevel_management::{ToplevelManagerHandler, ToplevelManagerState},
         wayland_client::{
-            Connection, Proxy, QueueHandle, WEnum, delegate_noop,
+            Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop, event_created_child,
             globals::registry_queue_init,
             protocol::{
                 wl_buffer::WlBuffer, wl_keyboard::WlKeyboard, wl_output::WlOutput,
@@ -185,6 +189,8 @@ struct State {
     keyboard_layout_state: KeyboardLayoutState,
     toplevel_info_state: ToplevelInfoState,
     toplevel_manager_state: Option<ToplevelManagerState>,
+    wlr_manager: Option<ZwlrForeignToplevelManagerV1>,
+    wlr_toplevels: Vec<(ZwlrForeignToplevelHandleV1, String, String)>,
     screencopy_state: ScreencopyState,
     keyboard: Option<(WlSeat, WlKeyboard, ZcosmicKeyboardLayoutV1)>,
     /// Active one-shot capture sessions keyed by window id.
@@ -209,27 +215,44 @@ fn toplevel_id(info: &cctk::toplevel_info::ToplevelInfo) -> String {
     }
 }
 
+/// First index whose `(app_id, title)` matches exactly.
+fn match_index(list: &[(&str, &str)], app_id: &str, title: &str) -> Option<usize> {
+    list.iter().position(|&(a, t)| a == app_id && t == title)
+}
+
 impl State {
     fn active(&self) -> Option<&Workspace> {
-        self.workspace_state.workspace_groups().find_map(|group| {
-            if self.output.as_ref().is_some_and(|o| !group.outputs.contains(o)) {
-                return None;
-            }
-            group
-                .workspaces
-                .iter()
-                .filter_map(|handle| self.workspace_state.workspace_info(handle))
-                .find(|w| w.state.contains(ext_workspace_handle_v1::State::Active))
-        })
+        let mut groups = self.workspace_state.workspace_groups();
+        let group = if self.output_name.is_empty() {
+            groups.next()?
+        } else {
+            groups.find(|group| self.output.as_ref().is_none_or(|o| group.outputs.contains(o)))?
+        };
+        group
+            .workspaces
+            .iter()
+            .filter_map(|handle| self.workspace_state.workspace_info(handle))
+            .find(|w| w.state.contains(ext_workspace_handle_v1::State::Active))
     }
 
-    /// The workspaces of this output's groups.
-    fn here(&self) -> impl Iterator<Item = &Workspace> {
+    /// The workspaces of this output's groups (or the first group when no panel output is set).
+    fn here(&self) -> Vec<&Workspace> {
+        if self.output_name.is_empty() {
+            return self
+                .workspace_state
+                .workspace_groups()
+                .next()
+                .into_iter()
+                .flat_map(|group| group.workspaces.iter())
+                .filter_map(|handle| self.workspace_state.workspace_info(handle))
+                .collect();
+        }
         self.workspace_state
             .workspace_groups()
             .filter(|group| self.output.as_ref().is_none_or(|o| group.outputs.contains(o)))
             .flat_map(|group| group.workspaces.iter())
             .filter_map(|handle| self.workspace_state.workspace_info(handle))
+            .collect()
     }
 
     fn report(&mut self) {
@@ -241,6 +264,7 @@ impl State {
         }
         let spaces: Vec<Space> = self
             .here()
+            .into_iter()
             .filter(|w| w.cosmic_handle.is_some())
             .map(|w| Space {
                 id: w.handle.id().protocol_id(),
@@ -277,21 +301,37 @@ impl State {
     }
 
     fn activate_window(&self, id: &str) {
-        let Some(mgr) = &self.toplevel_manager_state else { return };
         let Some(seat) = self.seat_state.seats().next() else { return };
-        if let Some(info) = self.toplevel_info_state.toplevels().find(|t| toplevel_id(t) == id)
+        let Some(info) = self.toplevel_info_state.toplevels().find(|t| toplevel_id(t) == id) else {
+            return;
+        };
+        if let Some(mgr) = &self.toplevel_manager_state
             && let Some(cosmic_handle) = &info.cosmic_toplevel
         {
             mgr.manager.activate(cosmic_handle, &seat);
+            return;
+        }
+        // ponytail: app_id+title párosítás, két azonos című ablaknál az elsőt találja; pontos párosítás ha egy compositor ext handle-t ad a wlr mellé
+        let pairs: Vec<(&str, &str)> = self.wlr_toplevels.iter().map(|(_, a, t)| (a.as_str(), t.as_str())).collect();
+        if let Some(idx) = match_index(&pairs, &info.app_id, &info.title) {
+            self.wlr_toplevels[idx].0.activate(&seat);
         }
     }
 
     fn close_window(&self, id: &str) {
-        let Some(mgr) = &self.toplevel_manager_state else { return };
-        if let Some(info) = self.toplevel_info_state.toplevels().find(|t| toplevel_id(t) == id)
+        let Some(info) = self.toplevel_info_state.toplevels().find(|t| toplevel_id(t) == id) else {
+            return;
+        };
+        if let Some(mgr) = &self.toplevel_manager_state
             && let Some(cosmic_handle) = &info.cosmic_toplevel
         {
             mgr.manager.close(cosmic_handle);
+            return;
+        }
+        // ponytail: app_id+title párosítás, két azonos című ablaknál az elsőt találja; pontos párosítás ha egy compositor ext handle-t ad a wlr mellé
+        let pairs: Vec<(&str, &str)> = self.wlr_toplevels.iter().map(|(_, a, t)| (a.as_str(), t.as_str())).collect();
+        if let Some(idx) = match_index(&pairs, &info.app_id, &info.title) {
+            self.wlr_toplevels[idx].0.close();
         }
     }
 
@@ -350,7 +390,7 @@ impl State {
     }
 
     fn set_space_tiling(&mut self, id: u32, tiling: bool) {
-        let handles: Vec<_> = self.here().filter(|w| w.handle.id().protocol_id() == id).filter_map(|w| w.cosmic_handle.clone()).collect();
+        let handles: Vec<_> = self.here().into_iter().filter(|w| w.handle.id().protocol_id() == id).filter_map(|w| w.cosmic_handle.clone()).collect();
         self.tile(&handles, tiling);
     }
 
@@ -455,6 +495,11 @@ fn run(
     // Not `new`: it panics where the compositor has no list of windows.
     let toplevel_info_state = ToplevelInfoState::try_new(&registry_state, &qh).ok_or("no toplevel list")?;
     let toplevel_manager_state = ToplevelManagerState::try_new(&registry_state, &qh);
+    let wlr_manager = if toplevel_manager_state.is_none() {
+        globals.bind::<ZwlrForeignToplevelManagerV1, _, _>(&qh, 1..=3, ()).ok()
+    } else {
+        None
+    };
     let mut state = State {
         qh: qh.clone(),
         output_state: OutputState::new(&globals, &qh),
@@ -464,6 +509,8 @@ fn run(
         keyboard_layout_state: KeyboardLayoutState::new(&registry_state, &qh),
         toplevel_info_state,
         toplevel_manager_state,
+        wlr_manager,
+        wlr_toplevels: Vec::new(),
         screencopy_state,
         keyboard: None,
         captures: HashMap::new(),
@@ -847,6 +894,61 @@ pub fn preview_thumbs() -> Vec<WindowThumb> {
     ]
 }
 
+impl Dispatch<ZwlrForeignToplevelManagerV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        _proxy: &ZwlrForeignToplevelManagerV1,
+        event: zwlr_foreign_toplevel_manager_v1::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        match event {
+            zwlr_foreign_toplevel_manager_v1::Event::Toplevel { toplevel } => {
+                state.wlr_toplevels.push((toplevel, String::new(), String::new()));
+            }
+            zwlr_foreign_toplevel_manager_v1::Event::Finished => {
+                state.wlr_manager = None;
+                state.wlr_toplevels.clear();
+            }
+            _ => {}
+        }
+    }
+
+    event_created_child!(State, ZwlrForeignToplevelManagerV1, [
+        zwlr_foreign_toplevel_manager_v1::EVT_TOPLEVEL_OPCODE => (ZwlrForeignToplevelHandleV1, ()),
+    ]);
+}
+
+impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        proxy: &ZwlrForeignToplevelHandleV1,
+        event: zwlr_foreign_toplevel_handle_v1::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        match event {
+            zwlr_foreign_toplevel_handle_v1::Event::Title { title } => {
+                if let Some(entry) = state.wlr_toplevels.iter_mut().find(|(h, _, _)| h == proxy) {
+                    entry.2 = title;
+                }
+            }
+            zwlr_foreign_toplevel_handle_v1::Event::AppId { app_id } => {
+                if let Some(entry) = state.wlr_toplevels.iter_mut().find(|(h, _, _)| h == proxy) {
+                    entry.1 = app_id;
+                }
+            }
+            zwlr_foreign_toplevel_handle_v1::Event::Closed => {
+                state.wlr_toplevels.retain(|(h, _, _)| h != proxy);
+                proxy.destroy();
+            }
+            _ => {}
+        }
+    }
+}
+
 sctk::delegate_output!(State);
 sctk::delegate_registry!(State);
 sctk::delegate_shm!(State);
@@ -876,6 +978,13 @@ mod tests {
         let big = build_thumbnail("w".into(), 560, 360, wl_shm::Format::Abgr8888, vec![0; 560 * 360 * 4]).unwrap();
         assert_eq!((big.width, big.height), (280, 180));
         assert!(build_thumbnail("w".into(), 2, 2, wl_shm::Format::Abgr8888, vec![0; 4]).is_none());
+    }
+
+    #[test]
+    fn wlr_match_picks_first_same_app_and_title() {
+        let list = [("firefox", "A"), ("kitty", "B"), ("kitty", "B")];
+        assert_eq!(match_index(&list, "kitty", "B"), Some(1));
+        assert_eq!(match_index(&list, "foot", "B"), None);
     }
 
     #[test]

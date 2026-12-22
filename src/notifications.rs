@@ -312,15 +312,185 @@ async fn daemon() -> Option<NotificationsAppletProxy<'static>> {
         .clone()
 }
 
+/// Builds a `Notification` from a `org.freedesktop.Notifications.Notify`
+/// method call body (`app_name, replaces_id, app_icon, summary, body,
+/// actions, hints, expire_timeout`). Icon lookup on disk is left to the caller
+/// so this function stays fast and pure.
+fn notification_from_call(body: &zbus::message::Body) -> Option<(Notification, Option<String>, Option<String>)> {
+    let (app_name, replaces_id, app_icon_arg, summary, body_text, actions, hints, _timeout): (
+        &str,
+        u32,
+        &str,
+        &str,
+        &str,
+        Vec<&str>,
+        HashMap<&str, Variant<'_>>,
+        i32,
+    ) = body.deserialize().ok()?;
+    let actions = actions
+        .chunks(2)
+        .filter_map(|pair| match pair {
+            [key, label] => Some(((*key).to_string(), (*label).to_string())),
+            _ => None,
+        })
+        .collect();
+    let hint = |key: &str| match hints.get(key) {
+        Some(Variant::Str(value)) => Some(value.to_string()),
+        _ => None,
+    };
+    let summary = summary.to_owned();
+    let body_plain = plain(body_text);
+    let otp = otp_code(&summary, &body_plain);
+    let transient = matches!(hints.get("transient"), Some(Variant::Bool(true)));
+    let desktop_entry = hint("desktop-entry");
+    let image_path = hint("image-path");
+    Some((
+        Notification {
+            id: replaces_id,
+            app: app_name.to_owned(),
+            icon: app_icon_arg.to_owned(),
+            summary,
+            body: body_plain,
+            actions,
+            time: SystemTime::now(),
+            restored: false,
+            key: 0,
+            snoozed_until: None,
+            transient,
+            otp,
+        },
+        desktop_entry,
+        image_path,
+    ))
+}
+
+async fn resolve_icon(mut n: Notification, entry: Option<String>, image: Option<String>) -> Notification {
+    let app = n.app.clone();
+    let raw_icon = n.icon.clone();
+    n.icon = tokio::task::spawn_blocking(move || app_icon(&app, entry.as_deref(), &raw_icon, image.as_deref()))
+        .await
+        .unwrap_or_default();
+    n
+}
+
+async fn monitor_notifications(session: zbus::Connection, output: &mut mpsc::Sender<Event>) {
+    use zbus::MatchRule;
+    loop {
+        let owner = match zbus::fdo::DBusProxy::new(&session).await {
+            Ok(bus) => bus
+                .get_name_owner("org.freedesktop.Notifications".try_into().expect("valid bus name"))
+                .await
+                .ok(),
+            Err(_) => None,
+        };
+        let Ok(monitor_conn) = zbus::Connection::session().await else {
+            return futures::future::pending().await;
+        };
+        let mut rules = vec![
+            "type='method_call',interface='org.freedesktop.Notifications',member='Notify'".to_string(),
+        ];
+        if let Some(ref o) = owner {
+            rules.push(format!("type='method_return',sender='{}'", o.as_str()));
+        }
+        if let Err(err) = monitor_conn
+            .call_method(
+                Some("org.freedesktop.DBus"),
+                "/org/freedesktop/DBus",
+                Some("org.freedesktop.DBus.Monitoring"),
+                "BecomeMonitor",
+                &(rules, 0u32),
+            )
+            .await
+        {
+            tracing::warn!("cannot monitor notifications via D-Bus: {err}");
+            return futures::future::pending().await;
+        }
+        let Ok(freedesktop) = NotificationsProxy::new(&session).await else {
+            return futures::future::pending().await;
+        };
+        let Ok(mut closed) = freedesktop.receive_notification_closed().await else {
+            return futures::future::pending().await;
+        };
+        let owner_rule = MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .sender("org.freedesktop.DBus")
+            .interface("org.freedesktop.DBus")
+            .member("NameOwnerChanged")
+            .arg(0, "org.freedesktop.Notifications")
+            .build()
+            .ok();
+        let mut owner_changed = match owner_rule {
+            Some(r) => zbus::MessageStream::for_match_rule(r, &session, std::num::NonZero::new(4)).await.ok(),
+            None => None,
+        };
+        let mut mon_stream = zbus::MessageStream::from(&monitor_conn);
+        let mut pending: HashMap<u32, (Notification, Option<String>, Option<String>)> = HashMap::new();
+        loop {
+            tokio::select! {
+                msg = mon_stream.next() => {
+                    let Some(Ok(msg)) = msg else { break };
+                    let hdr = msg.header();
+                    match hdr.message_type() {
+                        zbus::message::Type::MethodCall => {
+                            if hdr.interface().is_some_and(|i| i.as_str() == "org.freedesktop.Notifications")
+                                && hdr.member().is_some_and(|m| m.as_str() == "Notify")
+                                && let Some(parsed) = notification_from_call(&msg.body())
+                            {
+                                if pending.len() > 256 {
+                                    pending.clear();
+                                }
+                                pending.insert(hdr.primary().serial_num().get(), parsed);
+                            }
+                        }
+                        zbus::message::Type::MethodReturn => {
+                            if let Some(reply_serial) = hdr.reply_serial()
+                                && let Some((mut n, entry, image)) = pending.remove(&reply_serial.get())
+                                && let Ok(id) = msg.body().deserialize::<u32>()
+                            {
+                                n.id = id;
+                                let n = resolve_icon(n, entry, image).await;
+                                if output.send(Event::New(n)).await.is_err() {
+                                    return;
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                sig = closed.next() => {
+                    if let Some(sig) = sig
+                        && let Ok(args) = sig.args()
+                        && output.send(Event::Closed(args.id)).await.is_err()
+                    {
+                        return;
+                    }
+                }
+                changed = async {
+                    match owner_changed.as_mut() {
+                        Some(s) => s.next().await,
+                        None => futures::future::pending().await,
+                    }
+                } => {
+                    if changed.is_some() {
+                        // Daemon owner changed: rebuild monitor with new sender rule.
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn subscription() -> Subscription<Event> {
     Subscription::run_with("notifications", |_| {
         stream::channel(50, |mut output: mpsc::Sender<Event>| async move {
-            let Some(daemon) = daemon().await else {
-                tracing::info!("no notifications socket from the panel");
-                return futures::future::pending().await;
-            };
             let Ok(session) = crate::bus::session().await else {
                 return futures::future::pending().await;
+            };
+            let Some(daemon) = daemon().await else {
+                tracing::info!("no notifications socket from the panel; monitoring D-Bus");
+                monitor_notifications(session, &mut output).await;
+                return;
             };
             let Ok(freedesktop) = NotificationsProxy::new(&session).await else {
                 return futures::future::pending().await;
@@ -332,47 +502,8 @@ pub fn subscription() -> Subscription<Event> {
                 return futures::future::pending().await;
             };
             let notify = notify.filter_map(|signal| async move {
-                let args = signal.args().ok()?;
-                let actions = args
-                    .actions
-                    .chunks(2)
-                    .filter_map(|pair| match pair {
-                        [key, label] => Some((key.to_string(), label.to_string())),
-                        _ => None,
-                    })
-                    .collect();
-                let hint = |key: &str| match args.hints.get(key) {
-                    Some(Variant::Str(value)) => Some(value.to_string()),
-                    _ => None,
-                };
-                let summary = args.summary.to_owned();
-                let body = plain(args.body);
-                let otp = otp_code(&summary, &body);
-                Some(Event::New(Notification {
-                    id: args.id,
-                    app: args.app_name.to_owned(),
-                    icon: {
-                        // Looking through the apps' entries reads files: off the async threads.
-                        let (app, entry, icon, image) = (
-                            args.app_name.to_owned(),
-                            hint("desktop-entry"),
-                            args.app_icon.to_owned(),
-                            hint("image-path"),
-                        );
-                        tokio::task::spawn_blocking(move || app_icon(&app, entry.as_deref(), &icon, image.as_deref()))
-                            .await
-                            .unwrap_or_default()
-                    },
-                    summary,
-                    body,
-                    actions,
-                    time: SystemTime::now(),
-                    restored: false,
-                    key: 0,
-                    snoozed_until: None,
-                    transient: matches!(args.hints.get("transient"), Some(Variant::Bool(true))),
-                    otp,
-                }))
+                let (n, entry, image) = notification_from_call(&signal.message().body())?;
+                Some(Event::New(resolve_icon(n, entry, image).await))
             });
             let closed = closed.filter_map(|signal| async move {
                 Some(Event::Closed(signal.args().ok()?.id))
@@ -671,5 +802,26 @@ mod tests {
         assert!(!decoded[0].transient);
         assert!(decoded[0].snoozed_until.is_none());
         assert!(decode_sync(&"x".repeat(MAX_SYNC_BYTES + 1)).is_none());
+    }
+
+    #[test]
+    fn notify_call_becomes_notification() {
+        // Notify(app_name, replaces_id, app_icon, summary, body, actions, hints, timeout)
+        let msg = zbus::Message::method_call("/org/freedesktop/Notifications", "Notify")
+            .interface("org.freedesktop.Notifications")
+            .build(&(
+                "Mail",
+                0u32,
+                "mail",
+                "Hi",
+                "Body",
+                vec!["open", "Open"],
+                std::collections::HashMap::<&str, Variant<'_>>::new(),
+                -1i32,
+            ))
+            .unwrap();
+        let (n, _, _) = notification_from_call(&msg.body()).expect("parsed");
+        assert_eq!((n.app.as_str(), n.summary.as_str(), n.body.as_str()), ("Mail", "Hi", "Body"));
+        assert_eq!(n.actions, vec![("open".to_string(), "Open".to_string())]);
     }
 }
