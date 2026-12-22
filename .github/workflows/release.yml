@@ -152,8 +152,8 @@ jobs:
           git config --global user.name "danielhanzs"
           git config --global user.email "danielhanzs@users.noreply.github.com"
 
-          SRC_URL="https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/archive/refs/tags/${TAG}.tar.gz"
-          BIN_URL="https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/releases/download/${TAG}/ctrl-space-${VERSION}-x86_64.tar.gz"
+          SRC_URL="https://github.com/danielhanzs/ctrl-space/archive/refs/tags/${TAG}.tar.gz"
+          BIN_URL="https://github.com/danielhanzs/ctrl-space/releases/download/${TAG}/ctrl-space-${VERSION}-x86_64.tar.gz"
           SRC_SHA=$(curl -fsSL "$SRC_URL" | sha256sum | awk '{print $1}')
           BIN_SHA=$(curl -fsSL "$BIN_URL" | sha256sum | awk '{print $1}')
 

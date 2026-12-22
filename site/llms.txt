@@ -59,13 +59,13 @@
 ## Links
 
 - [Website](https://ctrlspace.dhanzs.dev/): overview, screenshots, clips of every card, install steps
-- [Source code](https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space): Rust sources, issues
-- [README](https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space#readme): full feature list, installation, optional packages
-- [Changelog](https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/blob/main/CHANGELOG.md): what changed in each release
-- [Releases](https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/releases): tagged versions
-- [Roadmap](https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/blob/main/ROADMAP.md): what is planned
-- [Developer guide](https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/blob/main/docs/development.md): building, testing, screenshots
-- [Security policy](https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/blob/main/SECURITY.md)
+- [Source code](https://github.com/danielhanzs/ctrl-space): Rust sources, issues
+- [README](https://github.com/danielhanzs/ctrl-space#readme): full feature list, installation, optional packages
+- [Changelog](https://github.com/danielhanzs/ctrl-space/blob/main/CHANGELOG.md): what changed in each release
+- [Releases](https://github.com/danielhanzs/ctrl-space/releases): tagged versions
+- [Roadmap](https://github.com/danielhanzs/ctrl-space/blob/main/ROADMAP.md): what is planned
+- [Developer guide](https://github.com/danielhanzs/ctrl-space/blob/main/docs/development.md): building, testing, screenshots
+- [Security policy](https://github.com/danielhanzs/ctrl-space/blob/main/SECURITY.md)
 - [Author's site](https://dhanzs.dev/ctrl-space): project deep dive
 
 ## Optional

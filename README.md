@@ -147,7 +147,7 @@ Each card on its own, doing what a click on it does.
 ## Install
 
 **1. Get it.** Download the `.deb` from the
-[latest release](https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/releases/latest)
+[latest release](https://github.com/danielhanzs/ctrl-space/releases/latest)
 and open it: the **COSMIC Store** installs it. It works on Pop!_OS 24.04 and
 later, and other Ubuntu- and Debian-based COSMIC systems. It adds Ctrl Space's
 apt repository, so updates come with your system's, and the Store shows it.
@@ -170,7 +170,7 @@ sudo apt install build-essential pkg-config libxkbcommon-dev libwayland-dev \
 Then run:
 
 ```sh
-git clone https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space.git
+git clone https://github.com/danielhanzs/ctrl-space.git
 cd cosmic-ext-applet-ctrl-space
 ./install.sh            # installs into ~/.local
 ```

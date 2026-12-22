@@ -53,7 +53,7 @@ Ctrl Space publishes automatically from every `v*` Git tag via
 
 ### 5. Fedora COPR (Fedora, Nobara, Bazzite — `dnf` & Discover)
 1. Create a COPR project pointing to
-   `https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space` using spec file
+   `https://github.com/danielhanzs/ctrl-space` using spec file
    `packaging/rpm/ctrl-space.spec` (SCM build, `fedora-41` / `fedora-42` /
    `rawhide` chroots).
 2. Copy the COPR Custom Webhook URL into GitHub repository secret
@@ -67,5 +67,5 @@ Ctrl Space publishes automatically from every `v*` Git tag via
 
 ### 7. Nix / NixOS
 - Users can already install directly from `flake.nix`:
-  `nix run github:danielhanzs/cosmic-ext-applet-ctrl-space`
+  `nix run github:danielhanzs/ctrl-space`
 - Optional later: submit a PR adding the package to `NixOS/nixpkgs`.

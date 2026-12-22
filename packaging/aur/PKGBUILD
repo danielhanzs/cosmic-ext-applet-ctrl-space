@@ -16,18 +16,18 @@ optdepends=(
   'dunst: Do Not Disturb on wlroots'
   'wlr-randr: display management on generic wlroots'
 )
-source=("$pkgname-$pkgver.tar.gz::https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/archive/refs/tags/v$pkgver.tar.gz")
+source=("$pkgname-$pkgver.tar.gz::https://github.com/danielhanzs/ctrl-space/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')
 
 build() {
-  cd "$srcdir/cosmic-ext-applet-ctrl-space-$pkgver"
+  cd "$srcdir/ctrl-space-$pkgver"
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
   cargo build --release --locked
 }
 
 package() {
-  cd "$srcdir/cosmic-ext-applet-ctrl-space-$pkgver"
+  cd "$srcdir/ctrl-space-$pkgver"
   local id="io.github.danielhanzs.CosmicExtAppletCtrlSpace"
   local bin="cosmic-ext-applet-ctrl-space"
   install -Dm0755 "target/release/$bin" "$pkgdir/usr/bin/$bin"

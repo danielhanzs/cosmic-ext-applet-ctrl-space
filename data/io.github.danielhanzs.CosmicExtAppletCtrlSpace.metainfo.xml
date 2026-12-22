@@ -76,28 +76,28 @@
   <screenshots>
     <screenshot type="default">
       <caption>Quick tiles, sliders, the calendar and the weather with air quality, in one popup</caption>
-      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.5.0/data/screenshots/dropdown.png</image>
+      <image>https://raw.githubusercontent.com/danielhanzs/ctrl-space/v2.5.0/data/screenshots/dropdown.png</image>
     </screenshot>
     <screenshot>
       <caption>Three columns: calendar, weather, clocks, tasks, a note, system and AI usage</caption>
-      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.5.0/data/screenshots/columns.png</image>
+      <image>https://raw.githubusercontent.com/danielhanzs/ctrl-space/v2.5.0/data/screenshots/columns.png</image>
     </screenshot>
     <screenshot>
       <caption>As separate islands, with medium-contrast tiles, the AI usage and world clocks</caption>
-      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.5.0/data/screenshots/islands.png</image>
+      <image>https://raw.githubusercontent.com/danielhanzs/ctrl-space/v2.5.0/data/screenshots/islands.png</image>
     </screenshot>
     <screenshot>
       <caption>The settings window: how the popup opens and how its cards come in</caption>
-      <image>https://raw.githubusercontent.com/danielhanzs/cosmic-ext-applet-ctrl-space/v2.5.0/data/screenshots/settings.png</image>
+      <image>https://raw.githubusercontent.com/danielhanzs/ctrl-space/v2.5.0/data/screenshots/settings.png</image>
     </screenshot>
   </screenshots>
   <launchable type="desktop-id">io.github.danielhanzs.CosmicExtAppletCtrlSpace.desktop</launchable>
   <url type="homepage">https://ctrlspace.dhanzs.dev/</url>
-  <url type="bugtracker">https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/issues</url>
-  <url type="vcs-browser">https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space</url>
-  <url type="help">https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space#readme</url>
-  <url type="translate">https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/tree/main/i18n</url>
-  <url type="contribute">https://github.com/danielhanzs/cosmic-ext-applet-ctrl-space/pulls</url>
+  <url type="bugtracker">https://github.com/danielhanzs/ctrl-space/issues</url>
+  <url type="vcs-browser">https://github.com/danielhanzs/ctrl-space</url>
+  <url type="help">https://github.com/danielhanzs/ctrl-space#readme</url>
+  <url type="translate">https://github.com/danielhanzs/ctrl-space/tree/main/i18n</url>
+  <url type="contribute">https://github.com/danielhanzs/ctrl-space/pulls</url>
   <url type="donation">https://github.com/sponsors/danielhanzs</url>
   <provides>
     <id>io.github.danielhanzs.CosmicExtAppletCtrlSpace.desktop</id>
