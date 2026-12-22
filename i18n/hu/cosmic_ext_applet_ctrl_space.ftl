@@ -667,3 +667,4 @@ corner-top-left = Bal felül
 corner-top-right = Jobb felül
 corner-bottom-left = Bal alul
 corner-bottom-right = Jobb alul
+standalone-unsupported = Ez az asztali környezet nem támogatja a layer-shell protokollt, ami az önálló Ctrl Space-hez szükséges.

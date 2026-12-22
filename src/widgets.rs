@@ -456,6 +456,31 @@ pub fn run_or_signal(open_edit: bool, open_fullscreen: bool, keyed: bool) -> cos
     )
 }
 
+/// Entrypoint for `--standalone`: tray icon + layer-shell popup outside COSMIC.
+pub fn run_standalone() -> cosmic::iced::Result {
+    if !crate::platform::env().layer_shell() {
+        let msg = crate::i18n::T.standalone_unsupported;
+        eprintln!("{msg}");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().ok();
+        if let Some(rt) = rt {
+            rt.block_on(async {
+                _ = crate::desktop::notify("Ctrl Space".into(), msg.to_string()).await;
+            });
+        }
+        std::process::exit(1);
+    }
+    if crate::shortcut::send() == 0 {
+        return Ok(());
+    }
+    let settings = app::Settings::default()
+        .no_main_window(true)
+        .is_daemon(true)
+        .exit_on_close(false)
+        .transparent(true)
+        .client_decorations(false);
+    app::run::<crate::app::App>(settings, crate::app::Flags::Standalone)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

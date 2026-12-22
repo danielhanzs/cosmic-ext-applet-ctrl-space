@@ -86,6 +86,10 @@ fn main() -> cosmic::iced::Result {
     if args.next().is_some() {
         return settings::run(args.next());
     }
+    // `--standalone`: runs outside COSMIC with a tray icon and layer-shell popup.
+    if std::env::args().any(|a| a == "--standalone") {
+        return widgets::run_standalone();
+    }
     // `--widgets [--edit] [--fullscreen] [--keyed]`: desktop widgets and GPU fullscreen daemon on layer-shell surfaces.
     if std::env::args().any(|a| a == "--widgets") {
         let edit = std::env::args().any(|a| a == "--edit");

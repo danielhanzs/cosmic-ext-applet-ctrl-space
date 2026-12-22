@@ -716,6 +716,7 @@ strings!(
     corner_top_right,
     corner_bottom_left,
     corner_bottom_right,
+    standalone_unsupported,
 );
 
 pub static T: LazyLock<Strings> = LazyLock::new(|| load(&LOADER));

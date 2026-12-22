@@ -829,6 +829,8 @@ pub struct App {
     widget_applied: HashMap<window::Id, desktop_widgets::AppliedSurface>,
     /// Fullscreen desktop layout editor overlay surface, when open.
     grid_overlay: Option<window::Id>,
+    /// Click coordinates for the next standalone popup open (`None` -> configured corner).
+    open_at: Option<(i32, i32)>,
     /// Selected stack inside the desktop layout editor.
     selected_stack: Option<u32>,
     /// Selected card inside the desktop layout editor.
@@ -1269,6 +1271,7 @@ pub enum Message {
     GridToggleDrawer,
     DesktopBounds(u32, u32),
     WindowResized(window::Id, iced::Size),
+    LayerUnfocused(window::Id),
     WindowOpened(window::Id, iced::Size),
     /// Fallback timer to open a deferred GPU fullscreen surface if its named output isn't connected.
     PendingFullscreen,
@@ -1969,21 +1972,78 @@ impl App {
             use cosmic::iced::platform_specific::shell::commands::layer_surface::{
                 Anchor, KeyboardInteractivity, Layer, get_layer_surface,
             };
-            let (output, size_hint) = self.fullscreen_layer_output();
-            self.fullscreen_size = size_hint;
-            tasks.push(get_layer_surface::<cosmic::Action<Message>>(SctkLayerSurfaceSettings {
-                id,
-                layer: Layer::Overlay,
-                keyboard_interactivity: KeyboardInteractivity::Exclusive,
-                input_zone: None,
-                anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
-                output,
-                namespace: "ctrl-space-fullscreen".into(),
-                margin: IcedMargin::default(),
-                size: None,
-                exclusive_zone: 0,
-                size_limits: Limits::NONE,
-            }));
+            if self.mode == Mode::Standalone && self.layout() != Layout::Fullscreen {
+                let click = self.open_at.take();
+                let rects: Vec<crate::platform::placement::OutputRect> = self
+                    .desktop_outputs
+                    .iter()
+                    .map(|o| crate::platform::placement::OutputRect {
+                        position: o.position,
+                        size: o.size,
+                    })
+                    .collect();
+                let popup_w = self.main_width().round().max(WIDTH) as u32;
+                let placed = crate::platform::placement::place(
+                    click,
+                    &rects,
+                    self.prefs.popup_corner,
+                    (popup_w, 600),
+                    8,
+                );
+                let (anchor, output, margin) = match placed {
+                    Some(p) => {
+                        let mut a = Anchor::empty();
+                        if p.top { a |= Anchor::TOP; } else { a |= Anchor::BOTTOM; }
+                        if p.left { a |= Anchor::LEFT; } else { a |= Anchor::RIGHT; }
+                        let out = self
+                            .desktop_outputs
+                            .get(p.output)
+                            .map(|o| desktop_widgets::IcedOutput::Output(o.wl_output.clone()))
+                            .unwrap_or(desktop_widgets::IcedOutput::Active);
+                        let m = IcedMargin {
+                            top: if p.top { p.margin.1 } else { 0 },
+                            bottom: if !p.top { p.margin.1 } else { 0 },
+                            left: if p.left { p.margin.0 } else { 0 },
+                            right: if !p.left { p.margin.0 } else { 0 },
+                        };
+                        (a, out, m)
+                    }
+                    None => (
+                        Anchor::TOP | Anchor::RIGHT,
+                        desktop_widgets::IcedOutput::Active,
+                        IcedMargin { top: 8, bottom: 0, left: 0, right: 8 },
+                    ),
+                };
+                tasks.push(get_layer_surface::<cosmic::Action<Message>>(SctkLayerSurfaceSettings {
+                    id,
+                    layer: Layer::Top,
+                    keyboard_interactivity: KeyboardInteractivity::OnDemand,
+                    input_zone: None,
+                    anchor,
+                    output,
+                    namespace: "ctrl-space-popup".into(),
+                    margin,
+                    size: None,
+                    exclusive_zone: 0,
+                    size_limits: Limits::NONE,
+                }));
+            } else {
+                let (output, size_hint) = self.fullscreen_layer_output();
+                self.fullscreen_size = size_hint;
+                tasks.push(get_layer_surface::<cosmic::Action<Message>>(SctkLayerSurfaceSettings {
+                    id,
+                    layer: Layer::Overlay,
+                    keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                    input_zone: None,
+                    anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
+                    output,
+                    namespace: "ctrl-space-fullscreen".into(),
+                    margin: IcedMargin::default(),
+                    size: None,
+                    exclusive_zone: 0,
+                    size_limits: Limits::NONE,
+                }));
+            }
         } else if let Some(parent) = parent {
             tasks.push(cosmic::surface::surface_task(surface::action::app_popup(
                 // Ctrl Space asks for the blur itself, behind its surfaces only (see
@@ -4772,6 +4832,7 @@ impl cosmic::Application for App {
             widget_surfaces: HashMap::new(),
             widget_applied: HashMap::new(),
             grid_overlay: None,
+            open_at: None,
             selected_stack: None,
             selected_card: None,
             pending_edit,
@@ -7744,6 +7805,11 @@ impl cosmic::Application for App {
                     }
                 }
             }
+            Message::LayerUnfocused(id) => {
+                if self.mode == Mode::Standalone && self.popup == Some(id) {
+                    return self.close();
+                }
+            }
             Message::PendingFullscreen => {
                 if self.mode.hosts_widgets()
                     && self.popup.is_none()
@@ -7821,8 +7887,13 @@ impl cosmic::Application for App {
                 Subscription::none()
             },
             iced::event::listen_with(|event, status, window| {
-                use iced::event::wayland::{Event as Wayland, OutputEvent};
+                use iced::event::wayland::{Event as Wayland, LayerEvent, OutputEvent};
                 match event {
+                    iced::Event::PlatformSpecific(iced::event::PlatformSpecific::Wayland(Wayland::Layer(
+                        LayerEvent::Unfocused,
+                        _,
+                        id,
+                    ))) => Some(Message::LayerUnfocused(id)),
                     iced::Event::PlatformSpecific(iced::event::PlatformSpecific::Wayland(Wayland::Output(
                         OutputEvent::Created(Some(info)) | OutputEvent::InfoUpdate(info),
                         wl_output,
@@ -8534,6 +8605,16 @@ mod tests {
         // A one-slot column takes two halves a row, a five-slot one all of these.
         assert_eq!(rows_with_cap(&tiles, &small, 2).iter().map(Vec::len).collect::<Vec<_>>(), [1, 2, 1, 1]);
         assert_eq!(rows_with_cap(&tiles, &small, 10).len(), 1);
+    }
+
+    #[test]
+    fn standalone_closes_on_unfocus() {
+        let (mut app, _) = App::init(app::Core::default(), Flags::Standalone);
+        let _ = app.update(Message::Toggle);
+        assert!(app.popup.is_some());
+        let id = app.popup.unwrap();
+        let _ = app.update(Message::LayerUnfocused(id));
+        assert!(app.popup.is_none() || app.closing.is_some());
     }
 
     #[test]

@@ -667,3 +667,4 @@ corner-top-left = Top left
 corner-top-right = Top right
 corner-bottom-left = Bottom left
 corner-bottom-right = Bottom right
+standalone-unsupported = This desktop does not support layer-shell, which standalone Ctrl Space requires.
