@@ -85,10 +85,12 @@ fn main() -> cosmic::iced::Result {
     // `--settings [card]`: the settings window, on that card's page.
     let mut args = std::env::args().skip_while(|a| a != "--settings");
     if args.next().is_some() {
+        platform::theme::init_icon_theme();
         return settings::run(args.next());
     }
     // `--standalone`: runs outside COSMIC with a tray icon and layer-shell popup.
     if std::env::args().any(|a| a == "--standalone") {
+        platform::theme::init_icon_theme();
         return widgets::run_standalone();
     }
     // `--widgets [--edit] [--fullscreen] [--keyed]`: desktop widgets and GPU fullscreen daemon on layer-shell surfaces.
@@ -96,6 +98,7 @@ fn main() -> cosmic::iced::Result {
         let edit = std::env::args().any(|a| a == "--edit");
         let fullscreen = std::env::args().any(|a| a == "--fullscreen");
         let keyed = std::env::args().any(|a| a == "--keyed");
+        platform::theme::init_icon_theme();
         return widgets::run_or_signal(edit, fullscreen, keyed);
     }
     // The panel's nested Wayland server gives applets no GPU access, so

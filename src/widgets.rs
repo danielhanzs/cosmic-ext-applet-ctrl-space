@@ -492,7 +492,7 @@ pub fn run_standalone() -> cosmic::iced::Result {
         }
         std::process::exit(1);
     }
-    if crate::shortcut::send() == 0 {
+    if crate::shortcut::try_send() {
         return Ok(());
     }
     let settings = app::Settings::default()

@@ -2593,7 +2593,7 @@ impl App {
         if self.tucking() && self.prefs.sections.contains(&Section::Notifications) && self.prefs.tucked(Section::Notifications) {
             let name = if self.unread() { "notification-new-symbolic" } else { "notification-symbolic" };
             row = row.push(widget::tooltip(
-                button::icon(icon::from_name(name))
+                button::icon(named(name))
                     .class(if self.raised(Section::Notifications) { style::picked() } else { style::card_button() })
                     .padding(8)
                     .on_press(Message::Bell),
@@ -2668,7 +2668,7 @@ impl App {
                         Some(at) if self.prefs.animate && name.starts_with("audio-volume") => flourish::bump(at.elapsed()),
                         _ => 1.0,
                     };
-                    let glyph = icon::from_name(name).icon().width(Length::Fixed(16.0 * bump)).height(Length::Fixed(16.0 * bump));
+                    let glyph = icon::icon(named(name)).width(Length::Fixed(16.0 * bump)).height(Length::Fixed(16.0 * bump));
                     button::custom(container(glyph).center(Length::Fixed(16.0)))
                         .class(style::card_button())
                         .padding(6)
@@ -2781,7 +2781,7 @@ impl App {
                 label = label.push(text::caption(view.subtitle).wrapping(iced::widget::text::Wrapping::None));
             }
             let mut row = widget::Row::new()
-                .spacing(10)
+                .spacing(8)
                 .align_y(Alignment::Center)
                 .push(glyph(view.icon.clone()))
                 .push(widget::container(label).width(Length::Fill).clip(true));
@@ -2789,7 +2789,7 @@ impl App {
                 row = row.push(
                     button::icon(icon::from_name("go-next-symbolic"))
                         .class(style::on_tile(lit))
-                        .padding(4)
+                        .padding(2)
                         .on_press(Message::Page(page)),
                 );
             }
@@ -2805,7 +2805,7 @@ impl App {
         let glow = if picked { 1.0 } else { glow };
         let button = button::custom(content)
             .class(if glow > 0.0 { style::tile_glow(lit, glow) } else { style::tile(lit) })
-            .padding([if self.prefs.dense { 5 } else { 10 }, if small { 0 } else { 12 }])
+            .padding([if self.prefs.dense { 5 } else { 10 }, if small { 0 } else { 10 }])
             .width(Length::Fill)
             .height(Length::Fixed(if self.prefs.dense { 50.0 } else { 60.0 }))
             .on_press(Message::TileClick(tile));

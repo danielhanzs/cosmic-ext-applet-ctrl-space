@@ -257,7 +257,7 @@ impl App {
                         widget::Row::new()
                             .spacing(8)
                             .align_y(Alignment::Center)
-                            .push(icon::from_name(if d.builtin() { "laptop-symbolic" } else { "video-display-symbolic" }).size(20))
+                            .push(icon::icon(crate::icons::named(if d.builtin() { "laptop-symbolic" } else { "video-display-symbolic" })).size(20))
                             .push(
                                 widget::Column::new()
                                     .push(text::body(if d.model.is_empty() { d.name.clone() } else { d.model.clone() }))

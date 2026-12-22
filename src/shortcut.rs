@@ -54,6 +54,15 @@ fn name_flags() -> zbus::fdo::RequestNameFlags {
 
 /// `--toggle`: the call, without a window of our own. 1 when no Ctrl Space answers.
 pub fn send() -> i32 {
+    send_impl(false)
+}
+
+/// Same D-Bus toggle call as [`send`], without printing to stderr when no owner answers.
+pub fn try_send() -> bool {
+    send_impl(true) == 0
+}
+
+fn send_impl(quiet: bool) -> i32 {
     let call = async {
         let bus = zbus::Connection::session().await?;
         bus.call_method(Some(NAME), PATH, Some(NAME), "Toggle", &()).await?;
@@ -63,11 +72,15 @@ pub fn send() -> i32 {
     match runtime.block_on(async { tokio::time::timeout(std::time::Duration::from_secs(5), call).await }) {
         Ok(Ok(())) => 0,
         Ok(Err(err)) => {
-            eprintln!("No Ctrl Space on the panel to open: {err}");
+            if !quiet {
+                eprintln!("No Ctrl Space on the panel to open: {err}");
+            }
             1
         }
         Err(_) => {
-            eprintln!("Ctrl Space on the panel didn't answer.");
+            if !quiet {
+                eprintln!("Ctrl Space on the panel didn't answer.");
+            }
             1
         }
     }

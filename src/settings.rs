@@ -705,7 +705,7 @@ impl Settings {
                 .spacing(8)
                 .align_y(Alignment::Center)
                 .push(tip(
-                    button::icon(icon::from_name("edit-symbolic")).on_press(Message::EditScript(Some(id))),
+                    button::icon(crate::icons::named("edit-symbolic")).on_press(Message::EditScript(Some(id))),
                     T.card_settings,
                     widget::tooltip::Position::Top,
                 ))
@@ -1392,7 +1392,7 @@ impl Settings {
                     .spacing(8)
                     .align_y(Alignment::Center)
                     .push(tip(
-                        button::icon(icon::from_name("edit-symbolic")).on_press(Message::EditScript(Some(sc.id))),
+                        button::icon(crate::icons::named("edit-symbolic")).on_press(Message::EditScript(Some(sc.id))),
                         T.card_settings,
                         widget::tooltip::Position::Top,
                     ))
@@ -1847,7 +1847,7 @@ impl Settings {
                         .push_maybe(
                             (!shown).then(|| button::standard(T.add).leading_icon(icon::from_name("list-add-symbolic")).on_press(show(Section::Script(c.id), true))),
                         )
-                        .push(icon::from_name("edit-symbolic").size(16)),
+                        .push(icon::icon(crate::icons::named("edit-symbolic")).size(16)),
                 )
                 .on_press(Message::EditScript(Some(c.id))),
             );
@@ -2204,7 +2204,7 @@ impl Settings {
             _ => None,
         };
         match own.filter(|i| !i.is_empty()) {
-            Some(icon_name) => icon::from_name(icon_name.to_string()).handle(),
+            Some(icon_name) => crate::icons::named(icon_name),
             None => tile.glyph(),
         }
     }
@@ -2500,7 +2500,7 @@ impl Settings {
                         .align_y(Alignment::Center)
                         .push(icon::from_name(icon_name.to_string()).size(18))
                         .push(text::body(s.name.as_str()).width(Length::Fill))
-                        .push(icon::from_name("edit-symbolic").size(16)),
+                        .push(icon::icon(crate::icons::named("edit-symbolic")).size(16)),
                 )
                 .on_press(Message::EditScene(Some(s.id))),
             );
@@ -2579,7 +2579,7 @@ impl Settings {
                                 .push(text::caption(c.command.as_str()).wrapping(iced::widget::text::Wrapping::None))
                                 .width(Length::Fill),
                         )
-                        .push(icon::from_name("edit-symbolic").size(16)),
+                        .push(icon::icon(crate::icons::named("edit-symbolic")).size(16)),
                 )
                 .on_press(Message::EditCustom(Some(c.id))),
             );
@@ -3127,7 +3127,7 @@ impl Application for Settings {
             (Page::Panel, "preferences-panel-symbolic"),
             (Page::About, "help-about-symbolic"),
         ] {
-            nav.insert().text(page.title()).icon(icon::from_name(icon_name)).data(page);
+            nav.insert().text(page.title()).icon(icon::icon(crate::icons::named(icon_name))).data(page);
         }
         nav.activate_position(0);
         let prefs = saved();
@@ -4689,7 +4689,7 @@ fn screen_picture(layout: Layout) -> Element<'static, Message> {
 /// A row that opens a page under this one: its sign, its name, what is
 /// there now, and the arrow, as COSMIC Settings' rows to its sub-pages.
 fn go_next<'a>(title: &'a str, description: Option<String>, icon_name: &'static str, sub: Sub) -> widget::list::ListButton<'a, Message> {
-    let mut item = settings::item::builder(title).icon(icon::from_name(icon_name).size(20));
+    let mut item = settings::item::builder(title).icon(icon::icon(crate::icons::named(icon_name)).size(20));
     if let Some(description) = description {
         item = item.description(description);
     }
@@ -4698,7 +4698,7 @@ fn go_next<'a>(title: &'a str, description: Option<String>, icon_name: &'static 
 
 /// One of the panel's things: its sign and its name.
 fn panel_item_label(item: PanelItem) -> (icon::Handle, &'static str) {
-    let named = |name: &'static str| icon::from_name(name).symbolic(true).handle();
+    let named = |name: &'static str| crate::icons::named(name);
     match item {
         PanelItem::Notifications => (named("notification-new-symbolic"), T.notifications),
         PanelItem::Meeting => (named("x-office-calendar-symbolic"), T.next_meeting),
@@ -4796,7 +4796,7 @@ fn place_card(p: &mut Prefs, card: Section, column: usize, index: usize) {
 
 /// The handle a card in the layout preview is moved by.
 fn card_grip<'a>() -> Element<'a, Message> {
-    let grip = widget::container(icon::from_name("grip-lines-symbolic").size(14)).class(cosmic::theme::Container::custom(move |theme| {
+    let grip = widget::container(icon::icon(crate::icons::named("grip-lines-symbolic")).size(14)).class(cosmic::theme::Container::custom(move |theme| {
         let on: iced::Color = theme.cosmic().primary(theme.transparent).on.into();
         iced::widget::container::Style { icon_color: Some(on.scale_alpha(0.45)), ..Default::default() }
     }));
@@ -5212,7 +5212,7 @@ pub(crate) fn section_icon(section: Section) -> &'static str {
 pub(crate) fn section_icon_handle(section: Section) -> icon::Handle {
     match section {
         Section::Git => crate::icons::git(),
-        _ => icon::from_name(section_icon(section)).handle(),
+        _ => crate::icons::named(section_icon(section)),
     }
 }
 

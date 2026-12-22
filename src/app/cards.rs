@@ -1172,7 +1172,7 @@ impl App {
                     // With something to read, the bell rings as the popup opens.
                     let p = (self.opened.elapsed().as_secs_f32() - 0.3) / 0.9;
                     let ring = if count > 0 && self.prefs.animate && (0.0..1.0).contains(&p) { (p * std::f32::consts::PI * 6.0).sin() * 0.4 * (1.0 - p) } else { 0.0 };
-                    icon::icon(icon::from_name(if count > 0 { "notification-new-symbolic" } else { "notification-symbolic" }).size(18).handle())
+                    icon::icon(crate::icons::named(if count > 0 { "notification-new-symbolic" } else { "notification-symbolic" }))
                         .size(18)
                         .rotation(iced::Rotation::Floating(iced::Radians(ring)))
                 })
@@ -2458,7 +2458,7 @@ impl App {
     /// Daily habit tracker: checkable routines, streak count, 7-day dot strip.
     pub(super) fn habits_view(&self) -> Element<'_, Message> {
         let today = self.now.date();
-        let mut column = self.card_head(icon::from_name("emblem-ok-symbolic").handle(), T.section_habits, None);
+        let mut column = self.card_head(crate::icons::named("emblem-ok-symbolic"), T.section_habits, None);
         if self.habits.is_empty() {
             column = column.push(text::caption(T.habits_empty));
         } else {
@@ -3154,7 +3154,7 @@ fn notification_icon(n: &Notification, size: u16) -> Option<Element<'_, Message>
 /// A small icon button on a row, its name on hover.
 fn small_button(icon_name: &'static str, tip: String, message: Message) -> Element<'static, Message> {
     widget::tooltip(
-        button::icon(icon::from_name(icon_name)).class(style::card_button()).padding(5).on_press(message),
+        button::icon(crate::icons::named(icon_name)).class(style::card_button()).padding(5).on_press(message),
         text::caption(tip),
         widget::tooltip::Position::Top,
     )

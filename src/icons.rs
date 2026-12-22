@@ -25,6 +25,31 @@ pub fn app_icon(name: &str) -> icon::Handle {
     named_cached(name, false)
 }
 
+/// Freedesktop/Adwaita fallback names for COSMIC-only symbolic icons.
+pub fn fallback_name(name: &str) -> Option<&'static str> {
+    match name {
+        "accessories-screenshot-symbolic" => Some("camera-photo-symbolic"),
+        "edit-symbolic" => Some("document-edit-symbolic"),
+        "emblem-ok-symbolic" => Some("object-select-symbolic"),
+        "grip-lines-symbolic" => Some("list-drag-handle-symbolic"),
+        "image-red-eye-symbolic" => Some("night-light-symbolic"),
+        "laptop-symbolic" => Some("computer-symbolic"),
+        "network-disconnected-symbolic" => Some("network-offline-symbolic"),
+        "network-wireless-disconnected-symbolic" => Some("network-wireless-offline-symbolic"),
+        "notification-disabled-symbolic" => Some("notifications-disabled-symbolic"),
+        "notification-new-symbolic" | "notification-symbolic" => Some("preferences-system-notifications-symbolic"),
+        "preferences-appearance-symbolic" => Some("preferences-desktop-appearance-symbolic"),
+        "preferences-panel-symbolic" => Some("view-grid-symbolic"),
+        "system-suspend-symbolic" => Some("weather-clear-night-symbolic"),
+        "utilities-system-monitor-symbolic" => Some("applications-system-symbolic"),
+        "cosmic-applet-battery-display-brightness-high-symbolic"
+        | "cosmic-applet-battery-display-brightness-medium-symbolic"
+        | "cosmic-applet-battery-display-brightness-low-symbolic"
+        | "cosmic-applet-battery-display-brightness-off-symbolic" => Some("display-brightness-symbolic"),
+        _ => None,
+    }
+}
+
 fn named_cached(name: &str, symbolic: bool) -> icon::Handle {
     let mut cache = NAMED_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(handle) = cache.get(&(name.to_string(), symbolic)) {
@@ -33,7 +58,12 @@ fn named_cached(name: &str, symbolic: bool) -> icon::Handle {
     if cache.len() >= 512 {
         cache.clear();
     }
-    let builder = icon::from_name(name.to_string());
+    let resolved = if icon::from_name(name.to_string()).fallback(None).path().is_some() {
+        name
+    } else {
+        fallback_name(name).unwrap_or(name)
+    };
+    let builder = icon::from_name(resolved.to_string());
     let handle = if symbolic { builder.symbolic(true).handle() } else { builder.handle() };
     cache.insert((name.to_string(), symbolic), handle.clone());
     handle
@@ -102,8 +132,15 @@ fn battery_name(percent: f64, charging: bool, limited: bool) -> String {
 
 /// COSMIC's own battery, at the level its battery applet would show: the
 /// nearest it has a picture for. `limited`: charging stops short of full.
+/// Falls back to standard Freedesktop `battery-level-*` names outside COSMIC.
 pub fn battery(percent: f64, charging: bool, limited: bool) -> icon::Handle {
-    named(&battery_name(percent, charging, limited))
+    let cosmic_name = battery_name(percent, charging, limited);
+    if icon::from_name(cosmic_name.clone()).fallback(None).path().is_some() {
+        return named(&cosmic_name);
+    }
+    let level = ((percent.clamp(0.0, 100.0) / 10.0).round() as u8 * 10).min(100);
+    let charging = if charging { "-charging" } else { "" };
+    named(&format!("battery-level-{level}{charging}-symbolic"))
 }
 
 /// A lightning bolt: the battery just plugged in.
@@ -233,6 +270,16 @@ mod tests {
         // Names that are not Ctrl Space's to draw: an example of what a script
         // card may say, an app's icon in made-up data, a test's.
         let others = ["drive-harddisk-symbolic", "web-browser-symbolic", "chat-symbolic", "mail-message-new-symbolic"];
+        // Freedesktop/Adwaita fallback targets inside `fallback_name` (only used when Cosmic lacks the icon).
+        let adwaita_targets = [
+            "document-edit-symbolic",
+            "list-drag-handle-symbolic",
+            "network-offline-symbolic",
+            "network-wireless-offline-symbolic",
+            "night-light-symbolic",
+            "notifications-disabled-symbolic",
+            "preferences-desktop-appearance-symbolic",
+        ];
         fn sources(folder: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
             for entry in std::fs::read_dir(folder).expect("the source folder").flatten() {
                 let path = entry.path();
@@ -253,7 +300,8 @@ mod tests {
                 let Some(start) = text[..end].rfind('"') else { continue };
                 let name = &text[start + 1..end + "-symbolic".len()];
                 let plain = !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-                if !plain || others.contains(&name) {
+                let in_icons_rs = file.file_name().is_some_and(|n| n == "icons.rs");
+                if !plain || others.contains(&name) || (in_icons_rs && adwaita_targets.contains(&name)) {
                     continue;
                 }
                 if icon::from_name(name).fallback(None).path().is_none() {
@@ -280,6 +328,54 @@ mod tests {
         assert_eq!(battery_name(100.0, true, true), "cosmic-applet-battery-level-80-limited-charging-symbolic");
         assert_eq!(battery_name(49.0, false, true), "cosmic-applet-battery-level-50-limited-symbolic");
         let _ = battery(50.0, false, false);
+    }
+
+    #[test]
+    fn adwaita_fallbacks_exist() {
+        let root = std::path::Path::new("/usr/share/icons/Adwaita");
+        if !root.join("index.theme").exists() {
+            return;
+        }
+        fn collect(dir: &std::path::Path, out: &mut std::collections::HashSet<String>) {
+            let Ok(entries) = std::fs::read_dir(dir) else { return };
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_dir() {
+                    collect(&p, out);
+                } else if p.extension().is_some_and(|e| e == "svg")
+                    && let Some(stem) = p.file_stem().and_then(|s| s.to_str())
+                {
+                    out.insert(stem.to_string());
+                }
+            }
+        }
+        let mut adwaita = std::collections::HashSet::new();
+        collect(root, &mut adwaita);
+        let sources = [
+            "accessories-screenshot-symbolic",
+            "edit-symbolic",
+            "emblem-ok-symbolic",
+            "grip-lines-symbolic",
+            "image-red-eye-symbolic",
+            "laptop-symbolic",
+            "network-disconnected-symbolic",
+            "network-wireless-disconnected-symbolic",
+            "notification-disabled-symbolic",
+            "notification-new-symbolic",
+            "notification-symbolic",
+            "preferences-appearance-symbolic",
+            "preferences-panel-symbolic",
+            "system-suspend-symbolic",
+            "utilities-system-monitor-symbolic",
+            "cosmic-applet-battery-display-brightness-high-symbolic",
+            "cosmic-applet-battery-display-brightness-medium-symbolic",
+            "cosmic-applet-battery-display-brightness-low-symbolic",
+            "cosmic-applet-battery-display-brightness-off-symbolic",
+        ];
+        for src in sources {
+            let fb = fallback_name(src).expect("fallback mapping");
+            assert!(adwaita.contains(fb), "missing Adwaita fallback '{fb}' for '{src}'");
+        }
     }
 
     #[test]
