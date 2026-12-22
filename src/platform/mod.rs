@@ -32,6 +32,9 @@ pub enum Desktop {
     Labwc,
     Wayfire,
     River,
+    Xfce,
+    Lxqt,
+    Budgie,
     Gnome,
     Other,
 }
@@ -49,6 +52,9 @@ pub fn desktop_from(xdg_current_desktop: &str) -> Desktop {
             "labwc" => return Desktop::Labwc,
             "wayfire" => return Desktop::Wayfire,
             "river" => return Desktop::River,
+            "xfce" => return Desktop::Xfce,
+            "lxqt" => return Desktop::Lxqt,
+            "budgie" => return Desktop::Budgie,
             "gnome" => return Desktop::Gnome,
             _ => {}
         }
@@ -139,7 +145,9 @@ mod tests {
         assert_eq!(desktop_from("Wayfire"), Desktop::Wayfire);
         assert_eq!(desktop_from("river"), Desktop::River);
         assert_eq!(desktop_from("ubuntu:GNOME"), Desktop::Gnome);
-        assert_eq!(desktop_from("LXQt"), Desktop::Other);
+        assert_eq!(desktop_from("XFCE"), Desktop::Xfce);
+        assert_eq!(desktop_from("LXQt"), Desktop::Lxqt);
+        assert_eq!(desktop_from("Budgie:GNOME"), Desktop::Budgie);
         assert_eq!(desktop_from(""), Desktop::Other);
     }
 

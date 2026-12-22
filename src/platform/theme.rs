@@ -12,6 +12,7 @@ use super::{Desktop, commands::on_path, env};
 pub enum DarkWriteBackend {
     Cosmic,
     Kde,
+    Xfce,
     Gsettings,
 }
 
@@ -19,6 +20,7 @@ pub fn write_backend_for(desktop: Desktop, have: &dyn Fn(&str) -> bool) -> Optio
     match desktop {
         Desktop::Cosmic => Some(DarkWriteBackend::Cosmic),
         Desktop::Kde if have("plasma-apply-colorscheme") => Some(DarkWriteBackend::Kde),
+        Desktop::Xfce if have("xfconf-query") => Some(DarkWriteBackend::Xfce),
         _ if have("gsettings") => Some(DarkWriteBackend::Gsettings),
         _ => None,
     }
@@ -34,6 +36,15 @@ pub async fn set_dark(dark: bool) {
         Some(DarkWriteBackend::Kde) => {
             let scheme = if dark { "BreezeDark" } else { "BreezeLight" };
             _ = crate::host::output("plasma-apply-colorscheme", &[scheme], 10).await;
+        }
+        Some(DarkWriteBackend::Xfce) => {
+            let theme = if dark { "Adwaita-dark" } else { "Adwaita" };
+            _ = crate::host::output(
+                "xfconf-query",
+                &["-c", "xsettings", "-p", "/Net/ThemeName", "-s", theme],
+                10,
+            )
+            .await;
         }
         Some(DarkWriteBackend::Gsettings) => {
             let value = if dark { "prefer-dark" } else { "prefer-light" };
@@ -169,6 +180,28 @@ pub fn parse_kde_icon_theme(text: &str) -> Option<String> {
     None
 }
 
+/// Parses `icon_theme=...` from the `[General]` section of `~/.config/lxqt/lxqt.conf`.
+pub fn parse_lxqt_icon_theme(text: &str) -> Option<String> {
+    let mut in_general = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            in_general = line == "[General]";
+            continue;
+        }
+        if in_general && let Some((k, v)) = line.split_once('=') && k.trim() == "icon_theme" {
+            let val = v.trim();
+            if !val.is_empty() {
+                return Some(val.to_string());
+            }
+        }
+    }
+    None
+}
+
 fn icon_theme_dirs() -> Vec<std::path::PathBuf> {
     let mut dirs = Vec::new();
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
@@ -219,6 +252,12 @@ pub fn init_icon_theme() {
             .and_then(|d| std::fs::read_to_string(d.join("kdeglobals")).ok())
             .and_then(|s| parse_kde_icon_theme(&s))
     };
+    let read_lxqt = || {
+        config_dir
+            .as_ref()
+            .and_then(|d| std::fs::read_to_string(d.join("lxqt/lxqt.conf")).ok())
+            .and_then(|s| parse_lxqt_icon_theme(&s))
+    };
     let read_gtk = |ver: &str| {
         config_dir
             .as_ref()
@@ -226,14 +265,23 @@ pub fn init_icon_theme() {
             .and_then(|s| parse_gtk_icon_theme(&s))
     };
     let mut candidates = Vec::new();
-    if desktop == Desktop::Kde {
-        candidates.extend(read_kde());
-        candidates.extend(read_gtk("gtk-4.0"));
-        candidates.extend(read_gtk("gtk-3.0"));
-    } else {
-        candidates.extend(read_gtk("gtk-4.0"));
-        candidates.extend(read_gtk("gtk-3.0"));
-        candidates.extend(read_kde());
+    match desktop {
+        Desktop::Kde => {
+            candidates.extend(read_kde());
+            candidates.extend(read_gtk("gtk-4.0"));
+            candidates.extend(read_gtk("gtk-3.0"));
+        }
+        Desktop::Lxqt => {
+            candidates.extend(read_lxqt());
+            candidates.extend(read_kde());
+            candidates.extend(read_gtk("gtk-4.0"));
+            candidates.extend(read_gtk("gtk-3.0"));
+        }
+        _ => {
+            candidates.extend(read_gtk("gtk-4.0"));
+            candidates.extend(read_gtk("gtk-3.0"));
+            candidates.extend(read_kde());
+        }
     }
     let dirs = icon_theme_dirs();
     if let Some(theme) = pick_icon_theme(desktop, &candidates, |t| theme_exists(t, &dirs)) {
@@ -260,6 +308,10 @@ mod tests {
             Some(DarkWriteBackend::Kde)
         );
         assert_eq!(
+            write_backend_for(Desktop::Xfce, &|p| p == "xfconf-query"),
+            Some(DarkWriteBackend::Xfce)
+        );
+        assert_eq!(
             write_backend_for(Desktop::Sway, &|p| p == "gsettings"),
             Some(DarkWriteBackend::Gsettings)
         );
@@ -267,7 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_gtk_and_kde_icon_themes() {
+    fn parses_gtk_kde_and_lxqt_icon_themes() {
         let gtk = "# comment\n[Other]\ngtk-icon-theme-name=Wrong\n[Settings]\ngtk-theme-name=Adwaita-dark\ngtk-icon-theme-name=\"Papirus-Dark\"\n";
         assert_eq!(parse_gtk_icon_theme(gtk).as_deref(), Some("Papirus-Dark"));
         assert_eq!(parse_gtk_icon_theme("[Settings]\ngtk-icon-theme-name=\n"), None);
@@ -275,6 +327,10 @@ mod tests {
         let kde = "[General]\nTheme=IgnoreMe\n[Icons]\nTheme=breeze-dark\n";
         assert_eq!(parse_kde_icon_theme(kde).as_deref(), Some("breeze-dark"));
         assert_eq!(parse_kde_icon_theme("[Icons]\nColor=red\n"), None);
+
+        let lxqt = "[Other]\nicon_theme=Wrong\n[General]\nicon_theme=Papirus\n";
+        assert_eq!(parse_lxqt_icon_theme(lxqt).as_deref(), Some("Papirus"));
+        assert_eq!(parse_lxqt_icon_theme("[General]\ntheme=ambiance\n"), None);
     }
 
     #[test]

@@ -11,6 +11,7 @@ use super::{Desktop, commands::on_path, env};
 pub enum DndBackend {
     Cosmic,
     Kde,
+    Xfce,
     SwayNc,
     Mako,
     Dunst,
@@ -22,6 +23,7 @@ pub fn backend_for(desktop: Desktop, have: &dyn Fn(&str) -> bool) -> Option<DndB
     match desktop {
         Desktop::Cosmic => Some(DndBackend::Cosmic),
         Desktop::Kde => Some(DndBackend::Kde),
+        Desktop::Xfce if have("xfconf-query") => Some(DndBackend::Xfce),
         _ if have("swaync-client") => Some(DndBackend::SwayNc),
         _ if have("makoctl") => Some(DndBackend::Mako),
         _ if have("dunstctl") => Some(DndBackend::Dunst),
@@ -58,6 +60,14 @@ pub async fn read() -> Option<bool> {
                 _ => None,
             }
         }
+        DndBackend::Xfce => crate::host::output(
+            "xfconf-query",
+            &["-c", "xfce4-notifyd", "-p", "/do-not-disturb"],
+            5,
+        )
+        .await
+        .ok()
+        .map(|s| s.trim().eq_ignore_ascii_case("true")),
         DndBackend::SwayNc => crate::host::output("swaync-client", &["-D"], 5)
             .await
             .ok()
@@ -114,6 +124,15 @@ pub async fn set(on: bool) {
                 }
             }
         }
+        Some(DndBackend::Xfce) => {
+            let state = if on { "true" } else { "false" };
+            _ = crate::host::output(
+                "xfconf-query",
+                &["-c", "xfce4-notifyd", "-p", "/do-not-disturb", "-s", state],
+                5,
+            )
+            .await;
+        }
         Some(DndBackend::SwayNc) => {
             let flag = if on { "-dn" } else { "-df" };
             _ = crate::host::output("swaync-client", &[flag], 5).await;
@@ -138,6 +157,10 @@ mod tests {
     fn backend_selection() {
         assert_eq!(backend_for(Desktop::Cosmic, &|_| false), Some(DndBackend::Cosmic));
         assert_eq!(backend_for(Desktop::Kde, &|_| false), Some(DndBackend::Kde));
+        assert_eq!(
+            backend_for(Desktop::Xfce, &|p| p == "xfconf-query"),
+            Some(DndBackend::Xfce)
+        );
         assert_eq!(
             backend_for(Desktop::Sway, &|p| p == "swaync-client"),
             Some(DndBackend::SwayNc)
