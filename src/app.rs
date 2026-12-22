@@ -8057,6 +8057,9 @@ impl cosmic::Application for App {
         ];
         if self.mode == Mode::Standalone {
             subs.push(crate::tray::subscription().map(Message::Tray));
+            if !crate::platform::caps::caps().cosmic_config {
+                subs.push(crate::platform::shortcuts::subscription().map(|()| Message::Shortcut));
+            }
         }
         if !crate::platform::caps::caps().cosmic_config {
             subs.push(crate::platform::theme::color_scheme().map(Message::PortalDark));

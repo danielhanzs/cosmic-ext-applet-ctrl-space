@@ -12,6 +12,7 @@ pub mod displays;
 pub mod dnd;
 pub mod keyboard;
 pub mod placement;
+pub mod shortcuts;
 pub mod theme;
 
 use std::collections::BTreeSet;
