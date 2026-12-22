@@ -112,7 +112,7 @@ pub fn resolve_for(desktop: Desktop, action: Action, have: &dyn Fn(&str) -> bool
     }
 }
 
-fn on_path(program: &str) -> bool {
+pub(crate) fn on_path(program: &str) -> bool {
     if program.contains('/') {
         return std::path::Path::new(program).is_file();
     }

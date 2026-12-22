@@ -49,7 +49,7 @@ pub fn caps_for(e: &Env) -> Caps {
         cosmic_config: false,
         tiling: false,
         workspaces: e.has("ext_workspace_manager_v1"),
-        keyboard_layout: false,
+        keyboard_layout: super::keyboard::backend_for(e.desktop, &super::commands::on_path).is_some(),
         windows: e.has("ext_foreign_toplevel_list_v1"),
         window_actions: e.has("zcosmic_toplevel_manager_v1") || e.has("zwlr_foreign_toplevel_manager_v1"),
         thumbnails: e.has("ext_image_copy_capture_manager_v1")

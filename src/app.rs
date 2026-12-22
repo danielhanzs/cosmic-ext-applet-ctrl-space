@@ -906,6 +906,7 @@ pub enum Message {
     ShowQr(bool),
     Monitors(Vec<ddc::Monitor>),
     Displays(Vec<displays::Display>),
+    KeyboardLayoutsRead(Vec<keyboard::Layout>, Option<u32>),
     DisplayOn(String, bool),
     DisplayScale(String, f32),
     /// The first shows what the second does.
@@ -2229,6 +2230,12 @@ impl App {
         }
         if tiled(Tile::Displays) || paged(Page::Displays) {
             tasks.push(run(async { Message::Displays(displays::list().await) }));
+        }
+        if !crate::platform::caps::caps().cosmic_config && (tiled(Tile::Keyboard) || paged(Page::Keyboard)) {
+            tasks.push(run(async {
+                let (layouts, active) = crate::platform::keyboard::read().await;
+                Message::KeyboardLayoutsRead(layouts, active)
+            }));
         }
         if shows(Section::System) {
             tasks.push(run(async { Message::Disks(system::disks().await) }));
@@ -7487,9 +7494,22 @@ impl cosmic::Application for App {
                 let handle = iced::widget::image::Handle::from_rgba(thumb.width, thumb.height, thumb.rgba);
                 self.window_thumbs.insert(thumb.id, handle);
             }
+            Message::KeyboardLayoutsRead(layouts, active) => {
+                if !layouts.is_empty() {
+                    self.layouts = layouts;
+                }
+                if let Some(idx) = active {
+                    self.layout = idx as usize;
+                }
+            }
             Message::KeyboardLayout(i) => {
-                if let Some(tx) = &self.workspaces {
-                    _ = tx.send(workspaces::Command::Layout(i as u32));
+                if crate::platform::caps::caps().cosmic_config {
+                    if let Some(tx) = &self.workspaces {
+                        _ = tx.send(workspaces::Command::Layout(i as u32));
+                    }
+                } else {
+                    self.layout = i;
+                    return fire(crate::platform::keyboard::set_layout(i as u32));
                 }
             }
             Message::Inhibited(cookie) => {
