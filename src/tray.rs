@@ -224,7 +224,7 @@ pub fn serve(conn: zbus::Connection) -> impl Stream<Item = Event> {
 pub fn subscription() -> Subscription<Event> {
     Subscription::run_with("tray", |_| {
         stream::channel(16, |mut out: mpsc::Sender<Event>| async move {
-            let Ok(conn) = zbus::Connection::session().await else {
+            let Ok(conn) = crate::bus::session().await else {
                 return futures::future::pending().await;
             };
             let mut events = std::pin::pin!(serve(conn));

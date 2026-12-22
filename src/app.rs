@@ -3785,8 +3785,7 @@ impl App {
                     || self.spun.is_some_and(|(_, at)| recent(at))
                     || self.month_turned.is_some_and(|(_, at)| recent(at))
                     || self.full.is_some_and(|at| at.elapsed() < flourish::BUMP)
-                    || self.confetti.is_some_and(|at| at.elapsed().as_secs_f32() < sky::CONFETTI)
-                    || (self.usage_reading && self.in_popup(Section::Usage))))
+                    || self.confetti.is_some_and(|at| at.elapsed().as_secs_f32() < sky::CONFETTI)))
             || (shown && self.frost_coarse);
         let slow = shown
             && animate
@@ -3795,7 +3794,10 @@ impl App {
                 Page::Bluetooth => self.bt.discovering,
                 Page::Wifi => self.scanned.is_some_and(|at| at.elapsed() < SCAN),
                 // What drifts after opening, for a while; with motion reduced, nothing does.
-                Page::Main => !self.prefs.calm && self.opened.elapsed() < MOTION,
+                Page::Main => {
+                    (!self.prefs.calm && self.opened.elapsed() < MOTION)
+                        || (self.usage_reading && self.in_popup(Section::Usage))
+                }
                 _ => false,
             };
         // The equalizer, while the music plays, at the drift's rate.
@@ -3827,6 +3829,26 @@ impl App {
         let within = |at: Instant, d: Duration| at.elapsed() < d;
         self.prefs.animate
             && (self.toggled.is_some_and(|(_, at)| within(at, FOLD)) || self.notified.is_some_and(|(_, at)| within(at, FOLD + Duration::from_millis(50))))
+    }
+
+    /// Uses 1 s ticks when live UI/timers need second precision, and 15 s
+    /// when idle in standalone/widgets mode to cut wakeups and CPU usage.
+    fn tick_interval(&self) -> Duration {
+        let fast = self.mode.has_panel()
+            || self.popup.is_some()
+            || !self.prefs.desktop_stacks.is_empty()
+            || !self.timers.is_empty()
+            || self.pomodoro.running()
+            || self.awake_until.is_some()
+            || self.prefs.eye_care
+            || !self.snoozed.is_empty()
+            || self.clipboard_dirty
+            || self.note_changed.is_some()
+            || self.wifi_lost.is_some()
+            || self.confetti.is_some()
+            || self.ddc_due.is_some()
+            || self.widgets_idle_since.is_some();
+        if fast { Duration::from_secs(1) } else { Duration::from_secs(15) }
     }
 
     /// Each second: the pomodoro's phase, keep awake's end, and a new day.
@@ -7916,7 +7938,7 @@ impl cosmic::Application for App {
             if pinned_controls && crate::platform::caps::caps().a11y { desktop::a11y().map(Message::A11y) } else { Subscription::none() },
             if pinned_controls && crate::platform::caps::caps().a11y { desktop::screen_reader().map(Message::Reader) } else { Subscription::none() },
             workspaces::subscription().map(Message::Workspaces),
-            iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick),
+            iced::time::every(self.tick_interval()).map(|_| Message::Tick),
             if self.mode.owns_session() && crate::platform::caps::caps().clipboard && preview().is_none() && (self.prefs.sections.contains(&Section::Clipboard) || self.prefs.is_pinned(Section::Clipboard)) {
                 crate::clipboard::subscription().map(Message::ClipboardRead)
             } else {
@@ -8096,7 +8118,7 @@ impl cosmic::Application for App {
             subs.push(iced::time::every(Duration::from_secs(3600)).map(|_| Message::CheckUpdates));
         }
         // ponytail: polls /proc for cameras every 3 s; inotify on /dev/video* if that costs.
-        if !self.mode.hosts_widgets() || fullscreen_capable || self.prefs.is_pinned(Section::Island) {
+        if self.mode.has_panel() || self.popup.is_some() || self.prefs.is_pinned(Section::Island) {
             subs.push(iced::time::every(Duration::from_secs(3)).map(|_| Message::CheckCamera));
         }
         if let Some(every) = self.frame_rate() {
@@ -8678,6 +8700,17 @@ mod tests {
         // A one-slot column takes two halves a row, a five-slot one all of these.
         assert_eq!(rows_with_cap(&tiles, &small, 2).iter().map(Vec::len).collect::<Vec<_>>(), [1, 2, 1, 1]);
         assert_eq!(rows_with_cap(&tiles, &small, 10).len(), 1);
+    }
+
+    #[test]
+    fn standalone_idle_tick_slows_down() {
+        let (mut app, _) = App::init(app::Core::default(), Flags::Standalone);
+        app.ddc_due = None;
+        app.prefs.desktop_stacks.clear();
+        app.prefs.eye_care = false;
+        assert_eq!(app.tick_interval(), Duration::from_secs(15));
+        let _ = app.update(Message::Toggle);
+        assert_eq!(app.tick_interval(), Duration::from_secs(1));
     }
 
     #[test]

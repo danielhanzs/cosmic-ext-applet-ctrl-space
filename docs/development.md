@@ -280,13 +280,24 @@ while measuring `--standalone` and resuming it with `SIGCONT` afterwards:
 | Mode | CPU / 60 s | CPU % | VmRSS | Notes |
 |---|---:|---:|---:|---|
 | Live COSMIC panel applet (`PID 2667775`) | 0.330 s | 0.55% | 28.35 MiB | No `--widgets` daemon running; `VmSwap: 6.11 MiB` (~34.46 MiB total) |
-| `--standalone` (default `wgpu`) | 0.290 s | 0.48% | 42.52 MiB | Fresh release binary |
+| `--standalone` (default `wgpu`, before opt) | 0.290 s | 0.48% | 42.52 MiB | Fresh release binary |
 | `--standalone` (`ICED_BACKEND=tiny-skia`) | 0.320 s | 0.53% | 43.21 MiB | Fresh release binary |
 
-Default `wgpu` beat both the panel applet and `tiny-skia` on idle CPU. RSS was
-higher (~8 MiB above the applet's `VmRSS + VmSwap`) because `--standalone` ran
-freshly as a single process with widget hosting, the SNI tray connection, and
-the dedicated D-Bus `BecomeMonitor` notification connection.
+After sharing the tray D-Bus session connection (`crate::bus::session()`),
+slowing idle ticks in standalone/widgets mode from 1 s to 15 s (`tick_interval`),
+gating `CheckCamera` to open popup or pinned Island, and capping `usage_reading`
+spinners at 60 Hz instead of 125 Hz (30 s idle, private session bus):
+
+| Standalone phase | CPU | Wakeups (`vcs`) | VmRSS | PSS |
+|---|---:|---:|---:|---:|
+| Before (30 s idle) | 0.140 s (0.47%) | 46 (1.5/s) | 43.61 MiB | 40.43 MiB |
+| After (30 s idle) | 0.010 s (0.03%) | 34 (1.1/s) | 42.12 MiB | 38.45 MiB |
+| After (15 s open GPU popup) | 2.050 s (13.67%) | 4996 (333.1/s) | 200.60 MiB | 126.96 MiB |
+
+Default `wgpu` beat both the panel applet and `tiny-skia` on idle CPU; after
+optimization, standalone idle CPU dropped by 93% (to 0.03%). When the GPU popup
+is open, RSS matches COSMIC's separate `--widgets --fullscreen` process
+(~200.1 MiB) while hosting everything in one process.
 
 ### Multi-distro packaging & VM test harness
 
