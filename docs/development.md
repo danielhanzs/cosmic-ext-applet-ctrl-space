@@ -78,7 +78,7 @@ settings are the defaults, and nothing of yours is read, started or saved.
 | `src/icons.rs`, `src/style.rs` | drawn icons and QR codes; tile and button styles |
 | `src/swipe.rs` | lets sideways swipes reach sideways lists inside the popup |
 | `src/host.rs`, `src/bus.rs` | host programs and files (from a Flatpak too); shared D-Bus connections |
-| `src/platform/` | desktop & Wayland global detection (`env`), capability gating (`caps`), desktop command factory (`commands`), sysfs/logind brightness (`brightness`), portal color scheme (`theme`), and standalone popup placement (`placement`) |
+| `src/platform/` | desktop & Wayland global detection (`env`), capability gating (`caps`), desktop command factory (`commands`), keyboard layouts (`keyboard`), displays (`displays`), DND (`dnd`), sysfs/logind brightness (`brightness`), portal color scheme & dark write (`theme`), GlobalShortcuts portal (`shortcuts`), and standalone popup placement (`placement`) |
 | `src/tray.rs` | StatusNotifierItem tray icon and `com.canonical.dbusmenu` menu for `--standalone` |
 | `i18n/<language>/cosmic_ext_applet_ctrl_space.ftl` | the words, one file per language |
 
@@ -287,6 +287,21 @@ Default `wgpu` beat both the panel applet and `tiny-skia` on idle CPU. RSS was
 higher (~8 MiB above the applet's `VmRSS + VmSwap`) because `--standalone` ran
 freshly as a single process with widget hosting, the SNI tray connection, and
 the dedicated D-Bus `BecomeMonitor` notification connection.
+
+### Multi-distro packaging & VM test harness
+
+```sh
+scripts/build-deb.sh          # Debian/Ubuntu/Pop!_OS (.deb)
+scripts/build-tarball.sh      # Portable tarball (.tar.gz) with install.sh
+scripts/build-rpm.sh          # Fedora/openSUSE (.rpm, needs rpm-build)
+scripts/build-appimage.sh     # AppImage (stages AppDir; packs if appimagetool is installed)
+scripts/vm-test.sh smoke      # Local non-COSMIC unsupported-environment & platform checks
+scripts/vm-test.sh create fedora-kde /path/to/fedora-kde.iso
+```
+
+AUR recipes live in `packaging/aur/` (`PKGBUILD`, `PKGBUILD-bin`), the RPM
+spec in `packaging/rpm/ctrl-space.spec`, the Nix flake in `flake.nix`, and
+release CI builds in `.github/workflows/packages.yml` alongside `deb.yml`.
 
 ## Translations
 

@@ -223,10 +223,19 @@ ctrl-space --standalone   # or: cosmic-ext-applet-ctrl-space --standalone
 ```
 
 Open or close the popup from the StatusNotifierItem tray icon, or bind your
-desktop's global shortcut to `ctrl-space --toggle`. The `.deb` package installs
-`/usr/bin/ctrl-space` and an XDG autostart entry
+desktop's global shortcut to `ctrl-space --toggle` (outside COSMIC, Ctrl Space
+also attempts to register `Ctrl+Space` via the `GlobalShortcuts` portal).
+The `.deb` package installs `/usr/bin/ctrl-space` and an XDG autostart entry
 (`/etc/xdg/autostart/io.github.danielhanzs.CtrlSpace.Standalone.desktop`,
 `NotShowIn=COSMIC;GNOME;`).
+
+Packaging is available for multiple Linux distributions:
+
+- **Debian / Ubuntu / Pop!_OS:** `.deb` (`scripts/build-deb.sh`)
+- **Fedora / openSUSE:** `.rpm` (`scripts/build-rpm.sh`, `packaging/rpm/ctrl-space.spec`)
+- **Arch Linux (AUR):** `packaging/aur/PKGBUILD` and `packaging/aur/PKGBUILD-bin`
+- **Nix / NixOS:** `flake.nix` (`nix run` / `nix build`)
+- **Portable tarball & AppImage:** `scripts/build-tarball.sh`, `scripts/build-appimage.sh`
 
 Features that require COSMIC-specific protocols or settings are hidden
 automatically where the desktop does not expose an equivalent.
