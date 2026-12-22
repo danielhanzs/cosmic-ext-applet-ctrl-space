@@ -58,9 +58,9 @@ pub fn caps_for(e: &Env) -> Caps {
         dnd: super::dnd::backend_for(e.desktop, &super::commands::on_path).is_some(),
         dark_write: super::theme::write_backend_for(e.desktop, &super::commands::on_path).is_some(),
         amplify: false,
-        compositor_settings: false,
+        compositor_settings: super::compositor::backend_for(e.desktop, &super::commands::on_path).is_some(),
         a11y: false,
-        touchpad: false,
+        touchpad: super::compositor::backend_for(e.desktop, &super::commands::on_path).is_some(),
         displays: super::displays::backend_for(e.desktop, &super::commands::on_path).is_some(),
     }
 }

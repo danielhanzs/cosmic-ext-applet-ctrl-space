@@ -907,6 +907,7 @@ pub enum Message {
     Monitors(Vec<ddc::Monitor>),
     Displays(Vec<displays::Display>),
     DndRead(Option<bool>),
+    TouchpadRead(Option<bool>),
     KeyboardLayoutsRead(Vec<keyboard::Layout>, Option<u32>),
     DisplayOn(String, bool),
     DisplayScale(String, f32),
@@ -1860,9 +1861,13 @@ impl App {
             Tile::Hotspot => self.update(Message::SetHotspot(!self.net.hotspot.as_ref().is_some_and(|h| h.active.is_some()))),
             Tile::Touchpad => {
                 let on = !self.touchpad.unwrap_or(false);
-                desktop::set_touchpad(on);
                 self.touchpad = Some(on);
-                Task::none()
+                if crate::platform::caps::caps().cosmic_config {
+                    desktop::set_touchpad(on);
+                    Task::none()
+                } else {
+                    fire(crate::platform::compositor::set_touchpad(on))
+                }
             }
         }
     }
@@ -2246,6 +2251,9 @@ impl App {
         // DNS, the charge limit, the keyboard's light and Game Mode: tiles and a slider.
         if shows(Section::Controls) || matches!(solo, Some(Solo::Page(_))) || (mode.has_panel() && !on_panel.is_empty()) {
             tasks.push(run(extras()));
+        }
+        if !crate::platform::caps::caps().cosmic_config && tiled(Tile::Touchpad) {
+            tasks.push(run(async { Message::TouchpadRead(crate::platform::compositor::read_touchpad().await) }));
         }
         if !crate::platform::caps::caps().cosmic_config && tiled(Tile::Dnd) {
             tasks.push(run(async { Message::DndRead(crate::platform::dnd::read().await) }));
@@ -3645,21 +3653,33 @@ impl App {
                     return;
                 }
                 w.gap = gap.max(w.hint_size);
-                desktop::set_hint_and_gap(w.hint_size, w.gap);
+                if caps.cosmic_config {
+                    desktop::set_hint_and_gap(w.hint_size, w.gap);
+                } else {
+                    tokio::spawn(crate::platform::compositor::set_gap(w.gap));
+                }
             }
             Windowing::FocusFollowsCursor(on) => {
                 if !caps.compositor_settings {
                     return;
                 }
-                desktop::FOCUS_FOLLOWS_CURSOR.set(on);
                 w.focus_follows_cursor = on;
+                if caps.cosmic_config {
+                    desktop::FOCUS_FOLLOWS_CURSOR.set(on);
+                } else {
+                    tokio::spawn(crate::platform::compositor::set_focus_follows_cursor(on));
+                }
             }
             Windowing::CursorFollowsFocus(on) => {
                 if !caps.compositor_settings {
                     return;
                 }
-                desktop::CURSOR_FOLLOWS_FOCUS.set(on);
                 w.cursor_follows_focus = on;
+                if caps.cosmic_config {
+                    desktop::CURSOR_FOLLOWS_FOCUS.set(on);
+                } else {
+                    tokio::spawn(crate::platform::compositor::set_cursor_follows_focus(on));
+                }
             }
         }
     }
@@ -5533,6 +5553,11 @@ impl cosmic::Application for App {
                     self.wifi_unshared = Some(ssid);
                 }
             },
+            Message::TouchpadRead(on) => {
+                if on.is_some() {
+                    self.touchpad = on;
+                }
+            }
             Message::DndRead(Some(on)) => self.dnd = on,
             Message::DndRead(None) => {}
             Message::Displays(displays) => self.displays = displays,
