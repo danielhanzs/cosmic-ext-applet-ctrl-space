@@ -221,33 +221,54 @@ pub fn snap_stack_pos(
     clamp_stack_pos(screen, insets, gap, width, sx, sy)
 }
 
-/// Refused while another daemon has it (zbus 6's default would take it).
-fn name_flags() -> zbus::fdo::RequestNameFlags {
-    zbus::fdo::RequestNameFlags::DO_NOT_QUEUE
+/// Name flags for the widgets D-Bus service:
+/// - Standalone mode queues for the name without taking it (so COSMIC's applet
+///   widgets daemon and `--standalone` can coexist while testing/measuring).
+/// - Dedicated `--widgets` daemon fails with `NameTaken` instead of queueing.
+pub fn name_flags_for(standalone: bool) -> zbus::fdo::RequestNameFlags {
+    if standalone {
+        zbus::fdo::RequestNameFlags::empty()
+    } else {
+        zbus::fdo::RequestNameFlags::DO_NOT_QUEUE
+    }
 }
 
-pub fn subscription() -> Subscription<Command> {
-    Subscription::run(|| {
-        stream::channel(8, async |mut out| {
+/// Refused while another daemon has it (zbus 6's default would take it).
+#[cfg(test)]
+fn name_flags() -> zbus::fdo::RequestNameFlags {
+    name_flags_for(false)
+}
+
+#[cfg(test)]
+static SPAWNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(test)]
+pub fn spawned_for_test() -> bool {
+    SPAWNED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+pub fn subscription(standalone: bool) -> Subscription<Command> {
+    Subscription::run_with(standalone, |&standalone| {
+        stream::channel(8, async move |mut out: mpsc::Sender<Command>| {
             let (tx, mut rx) = mpsc::channel(8);
             let served = async {
                 let bus = crate::bus::session().await?;
                 bus.object_server().at(PATH, WidgetsService { tx }).await?;
-                // Not queued for: fails with `NameTaken` while another daemon has it.
-                bus.request_name_with_flags(NAME, name_flags()).await?;
+                bus.request_name_with_flags(NAME, name_flags_for(standalone)).await?;
                 zbus::Result::Ok(())
             }
             .await;
             match served {
-                Ok(()) => {
+                Ok(()) if !standalone => {
                     if let Ok(bus) = crate::bus::session().await {
                         _ = bus
                             .emit_signal(None::<zbus::names::BusName<'_>>, PATH, NAME, "NotificationsWanted", &())
                             .await;
                     }
                 }
+                Ok(()) => {}
                 // Started while another was starting: one daemon draws the widgets, not two.
-                Err(zbus::Error::NameTaken) => std::process::exit(0),
+                Err(zbus::Error::NameTaken) if !standalone => std::process::exit(0),
                 Err(err) => tracing::warn!("desktop widgets bus unavailable: {err}"),
             }
             while let Some(cmd) = rx.next().await {
@@ -353,6 +374,8 @@ pub async fn emit_notification_command(kind: &'static str, key: u64, arg: String
 }
 
 fn spawn_daemon(open_edit: bool, open_fullscreen: bool, keyed: bool) {
+    #[cfg(test)]
+    SPAWNED.store(true, std::sync::atomic::Ordering::SeqCst);
     let Ok(exe) = std::env::current_exe() else {
         tracing::warn!("cannot determine current executable to launch widgets daemon");
         return;
@@ -484,6 +507,11 @@ pub fn run_standalone() -> cosmic::iced::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn second_owner_waits() {
+        assert!(!name_flags_for(true).contains(zbus::fdo::RequestNameFlags::DO_NOT_QUEUE));
+    }
 
     #[tokio::test]
     async fn a_second_widgets_daemon_is_refused_the_name() {

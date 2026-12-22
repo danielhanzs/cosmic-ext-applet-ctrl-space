@@ -3295,7 +3295,9 @@ impl App {
                 self.prefs.save_later();
                 // The first cards on the desktop: its process started here,
                 // as `PrefsChanged` will find these settings already so.
-                if bare && !self.prefs.desktop_stacks.is_empty() {
+                if self.mode.hosts_widgets() {
+                    tasks.push(self.reconcile_widgets());
+                } else if bare && !self.prefs.desktop_stacks.is_empty() {
                     widgets::ensure_running(false);
                 }
             }
@@ -4096,14 +4098,14 @@ impl App {
     }
 
     fn send_notifications_now(&self) -> app::Task<Message> {
-        if !self.mode.owns_session() || private() {
+        if !self.mode.has_panel() || private() {
             return Task::none();
         }
         fire(widgets::send_notifications(notifications::encode_sync(&self.notifications)))
     }
 
     fn sync_notifications(&self) -> app::Task<Message> {
-        if !self.mode.owns_session() || private() {
+        if !self.mode.has_panel() || private() {
             return Task::none();
         }
         if self.prefs.layout != Layout::Fullscreen && !self.prefs.is_pinned(Section::Notifications) {
@@ -7855,7 +7857,7 @@ impl cosmic::Application for App {
             if !self.mode.owns_session() || preview().is_some() { Subscription::none() } else { agent::subscription().map(Message::Secret) },
             if !self.mode.owns_session() || preview().is_some() { Subscription::none() } else { crate::shortcut::subscription().map(|()| Message::Shortcut) },
             if self.mode.hosts_widgets() {
-                widgets::subscription().map(Message::WidgetIpc)
+                widgets::subscription(self.mode == Mode::Standalone).map(Message::WidgetIpc)
             } else {
                 widgets::applet_subscription().map(Message::WidgetApplet)
             },
@@ -8621,6 +8623,14 @@ mod tests {
         // A one-slot column takes two halves a row, a five-slot one all of these.
         assert_eq!(rows_with_cap(&tiles, &small, 2).iter().map(Vec::len).collect::<Vec<_>>(), [1, 2, 1, 1]);
         assert_eq!(rows_with_cap(&tiles, &small, 10).len(), 1);
+    }
+
+    #[test]
+    fn standalone_spawns_no_widget_daemon() {
+        let (mut app, _) = App::init(app::Core::default(), Flags::Standalone);
+        app.prefs.desktop_stacks = vec![Default::default()];
+        let _ = app.update(Message::PrefsChanged);
+        assert!(!crate::widgets::spawned_for_test());
     }
 
     #[test]

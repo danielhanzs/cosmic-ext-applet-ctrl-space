@@ -13,15 +13,6 @@ pub enum Corner {
     BottomRight,
 }
 
-impl Corner {
-    pub const ALL: [Corner; 4] = [
-        Corner::TopLeft,
-        Corner::TopRight,
-        Corner::BottomLeft,
-        Corner::BottomRight,
-    ];
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OutputRect {
     pub position: (i32, i32),
