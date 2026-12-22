@@ -802,7 +802,7 @@ trait SettingsDaemon {
 
 /// The screen's brightness, 0 to 1, if it can be set.
 pub async fn brightness() -> zbus::Result<Option<f32>> {
-    use crate::platform::brightness::{Brightness, backend, read_device};
+    use crate::platform::brightness::{Brightness, backend, read_device, read_kde_powerdevil};
     match backend() {
         Some(Brightness::Cosmic) => {
             let conn = crate::bus::session().await?;
@@ -814,12 +814,13 @@ pub async fn brightness() -> zbus::Result<Option<f32>> {
             Ok(Some(daemon.display_brightness().await? as f32 / max as f32))
         }
         Some(Brightness::Backlight { device }) => Ok(read_device(device)),
+        Some(Brightness::KdePowerDevil) => Ok(read_kde_powerdevil().await),
         None => Ok(None),
     }
 }
 
 pub async fn set_brightness(level: f32) -> zbus::Result<()> {
-    use crate::platform::brightness::{Brightness, backend, set_backlight};
+    use crate::platform::brightness::{Brightness, backend, set_backlight, set_kde_powerdevil};
     match backend() {
         Some(Brightness::Cosmic) => {
             let conn = crate::bus::session().await?;
@@ -828,6 +829,7 @@ pub async fn set_brightness(level: f32) -> zbus::Result<()> {
             daemon.set_display_brightness((level * max as f32).round().max(1.0) as i32).await
         }
         Some(Brightness::Backlight { device }) => set_backlight(device, level).await,
+        Some(Brightness::KdePowerDevil) => set_kde_powerdevil(level).await,
         None => Ok(()),
     }
 }
@@ -865,11 +867,14 @@ pub fn changes() -> Subscription<Source> {
                 // Bluetooth devices come and go through BlueZ's object manager at /.
                 (&system, "/", Source::Bluetooth),
             ];
-            if matches!(
-                crate::platform::brightness::backend(),
-                Some(crate::platform::brightness::Brightness::Cosmic)
-            ) {
-                watch.push((&session, "/com/system76/CosmicSettingsDaemon", Source::Brightness));
+            match crate::platform::brightness::backend() {
+                Some(crate::platform::brightness::Brightness::Cosmic) => {
+                    watch.push((&session, "/com/system76/CosmicSettingsDaemon", Source::Brightness));
+                }
+                Some(crate::platform::brightness::Brightness::KdePowerDevil) => {
+                    watch.push((&session, "/org/kde/Solid/PowerManagement/Actions/BrightnessControl", Source::Brightness));
+                }
+                _ => {}
             }
             let mut streams = Vec::new();
             for (conn, path, source) in watch {

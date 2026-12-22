@@ -15,6 +15,20 @@ use super::{Desktop, env};
 pub enum Brightness {
     Cosmic,
     Backlight { device: String },
+    KdePowerDevil,
+}
+
+pub fn backend_for(desktop: Desktop, backlight: Option<String>) -> Option<Brightness> {
+    if desktop == Desktop::Cosmic {
+        return Some(Brightness::Cosmic);
+    }
+    if let Some(device) = backlight {
+        return Some(Brightness::Backlight { device });
+    }
+    if desktop == Desktop::Kde {
+        return Some(Brightness::KdePowerDevil);
+    }
+    None
 }
 
 fn type_rank(kind: &str) -> u8 {
@@ -48,14 +62,77 @@ pub fn backend() -> Option<&'static Brightness> {
     static BACKEND: OnceLock<Option<Brightness>> = OnceLock::new();
     BACKEND
         .get_or_init(|| {
-            if env().desktop == Desktop::Cosmic {
-                Some(Brightness::Cosmic)
+            let desktop = env().desktop;
+            let bl = if desktop == Desktop::Cosmic {
+                None
             } else {
                 pick_backlight_device(Path::new("/sys/class/backlight"))
-                    .map(|device| Brightness::Backlight { device })
-            }
+            };
+            backend_for(desktop, bl)
         })
         .as_ref()
+}
+
+pub async fn read_kde_powerdevil() -> Option<f32> {
+    let conn = crate::bus::session().await.ok()?;
+    let max: i32 = conn
+        .call_method(
+            Some("org.kde.Solid.PowerManagement"),
+            "/org/kde/Solid/PowerManagement/Actions/BrightnessControl",
+            Some("org.kde.Solid.PowerManagement.Actions.BrightnessControl"),
+            "brightnessMax",
+            &(),
+        )
+        .await
+        .ok()?
+        .body()
+        .deserialize()
+        .ok()?;
+    if max <= 0 {
+        return None;
+    }
+    let cur: i32 = conn
+        .call_method(
+            Some("org.kde.Solid.PowerManagement"),
+            "/org/kde/Solid/PowerManagement/Actions/BrightnessControl",
+            Some("org.kde.Solid.PowerManagement.Actions.BrightnessControl"),
+            "brightness",
+            &(),
+        )
+        .await
+        .ok()?
+        .body()
+        .deserialize()
+        .ok()?;
+    Some((cur as f32 / max as f32).clamp(0.0, 1.0))
+}
+
+pub async fn set_kde_powerdevil(level: f32) -> zbus::Result<()> {
+    let conn = crate::bus::session().await?;
+    let max: i32 = conn
+        .call_method(
+            Some("org.kde.Solid.PowerManagement"),
+            "/org/kde/Solid/PowerManagement/Actions/BrightnessControl",
+            Some("org.kde.Solid.PowerManagement.Actions.BrightnessControl"),
+            "brightnessMax",
+            &(),
+        )
+        .await?
+        .body()
+        .deserialize()?;
+    if max <= 0 {
+        return Ok(());
+    }
+    let val = (level.clamp(0.0, 1.0) * max as f32).round().max(1.0) as i32;
+    conn.call_method(
+        Some("org.kde.Solid.PowerManagement"),
+        "/org/kde/Solid/PowerManagement/Actions/BrightnessControl",
+        Some("org.kde.Solid.PowerManagement.Actions.BrightnessControl"),
+        "setBrightness",
+        &(val,),
+    )
+    .await
+    .map(drop)
 }
 
 pub fn read_backlight(dir: &Path) -> Option<f32> {
@@ -170,5 +247,21 @@ mod tests {
         std::fs::write(dir.join("max_brightness"), "0\n").unwrap();
         assert_eq!(read_backlight(&dir), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn kde_falls_back_to_powerdevil_without_backlight() {
+        assert_eq!(backend_for(Desktop::Cosmic, None), Some(Brightness::Cosmic));
+        assert_eq!(
+            backend_for(Desktop::Kde, None),
+            Some(Brightness::KdePowerDevil)
+        );
+        assert_eq!(
+            backend_for(Desktop::Kde, Some("intel_backlight".into())),
+            Some(Brightness::Backlight {
+                device: "intel_backlight".into()
+            })
+        );
+        assert_eq!(backend_for(Desktop::Sway, None), None);
     }
 }
