@@ -47,16 +47,25 @@ async fn randr(args: &[&str]) -> Option<String> {
 }
 
 pub async fn list() -> Vec<Display> {
+    if let Some(list) = crate::platform::displays::list().await {
+        return list;
+    }
     randr(&["list", "--kdl"]).await.map(|kdl| parse(&kdl)).unwrap_or_default()
 }
 
 /// On, or (false) off. Turning on one that mirrors makes it a display of
 /// its own again.
 pub async fn set_enabled(name: String, on: bool) {
+    if crate::platform::displays::set_enabled(&name, on).await {
+        return;
+    }
     randr(&[if on { "enable" } else { "disable" }, &name]).await;
 }
 
 pub async fn set_scale(display: Display, scale: f32) {
+    if crate::platform::displays::set_scale(&display, scale).await {
+        return;
+    }
     let Some((width, height, refresh)) = display.mode else { return };
     let (width, height) = (width.to_string(), height.to_string());
     let refresh = format!("{:.3}", refresh as f32 / 1000.0);
@@ -66,6 +75,9 @@ pub async fn set_scale(display: Display, scale: f32) {
 
 /// `name` shows what `from` shows.
 pub async fn mirror(name: String, from: String) {
+    if crate::platform::displays::mirror(&name, &from).await {
+        return;
+    }
     randr(&["mirror", &name, &from]).await;
 }
 

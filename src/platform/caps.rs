@@ -61,7 +61,7 @@ pub fn caps_for(e: &Env) -> Caps {
         compositor_settings: false,
         a11y: false,
         touchpad: false,
-        displays: false,
+        displays: super::displays::backend_for(e.desktop, &super::commands::on_path).is_some(),
     }
 }
 
