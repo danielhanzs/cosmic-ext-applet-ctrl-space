@@ -45,6 +45,28 @@ pub enum Flags {
         open_fullscreen: bool,
         keyed: bool,
     },
+    Standalone,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mode {
+    Applet,
+    Widgets,
+    Standalone,
+}
+
+impl Mode {
+    pub fn has_panel(self) -> bool {
+        matches!(self, Mode::Applet)
+    }
+
+    pub fn hosts_widgets(self) -> bool {
+        matches!(self, Mode::Widgets | Mode::Standalone)
+    }
+
+    pub fn owns_session(self) -> bool {
+        matches!(self, Mode::Applet | Mode::Standalone)
+    }
 }
 
 
@@ -799,8 +821,8 @@ pub struct App {
     group_toggled: Option<String>,
     /// The last notification key given.
     keys: u64,
-    /// Running as the standalone `--widgets` layer-shell daemon.
-    mode_widgets: bool,
+    /// Which role this process plays: panel applet, widgets daemon, or standalone.
+    mode: Mode,
     /// Active desktop widget stack layer-shell surfaces mapped to `DesktopStack::id`.
     widget_surfaces: HashMap<window::Id, u32>,
     /// Last Wayland layer-shell properties applied to each stack surface.
@@ -1850,13 +1872,13 @@ impl App {
 
     /// The popup put up, its cards as they are.
     fn show(&mut self) -> app::Task<Message> {
-        let parent = (!self.mode_widgets).then(|| self.core.main_window_id()).flatten();
-        if !self.mode_widgets && parent.is_none() {
+        let parent = self.mode.has_panel().then(|| self.core.main_window_id()).flatten();
+        if self.mode.has_panel() && parent.is_none() {
             return Task::none();
         }
         let id = window::Id::unique();
         self.popup = Some(id);
-        let notify_widgets = (!self.mode_widgets && !self.prefs.desktop_stacks.is_empty())
+        let notify_widgets = (self.mode.has_panel() && !self.prefs.desktop_stacks.is_empty())
             .then(|| fire(widgets::send_popup_open(true)));
         // What the last showed is read: under "More" again, bell or not.
         // (An icon's own popup shows none of them, but for the bell's.)
@@ -1888,7 +1910,7 @@ impl App {
         self.cheer();
         self.weather_index = 0;
         let mut tasks = Vec::new();
-        if self.mode_widgets {
+        if self.mode.hosts_widgets() {
             self.fullscreen_size = None;
             self.widgets_idle_since = None;
             if self.grid_overlay.is_some() {
@@ -1935,7 +1957,7 @@ impl App {
                 tasks.push(self.update(Message::CheckUpdates));
             }
         }
-        if self.mode_widgets {
+        if !self.mode.has_panel() {
             use cosmic::iced::platform_specific::runtime::wayland::layer_surface::{
                 IcedMargin, SctkLayerSurfaceSettings,
             };
@@ -2110,21 +2132,21 @@ impl App {
         let on_panel = self.prefs.panel_tiles();
         let desktop_stacks = self.prefs.desktop_stacks.clone();
         let popup_also = self.prefs.desktop_popup_also.clone();
-        let mode_widgets = self.mode_widgets;
+        let mode = self.mode;
         let popup_open = self.popup.is_some();
         let solo = self.solo;
         let shows = |s: Section| {
             let pinned = desktop_stacks.iter().any(|st| st.cards.contains(&s));
             if let Some(solo) = solo {
                 solo == Solo::Card(s)
-            } else if mode_widgets {
+            } else if mode.hosts_widgets() {
                 pinned || (popup_open && sections.contains(&s))
             } else {
                 sections.contains(&s) && (!pinned || popup_also.contains(&s))
             }
         };
         // (Or its icon on the panel: there the card needn't have it.)
-        let tiled = |t: Tile| (shows(Section::Controls) && tiles.contains(&t)) || (!mode_widgets && on_panel.contains(&t));
+        let tiled = |t: Tile| (shows(Section::Controls) && tiles.contains(&t)) || (mode.has_panel() && on_panel.contains(&t));
         // A page opened alone by its icon: what it shows, read as its tile would have it.
         let paged = |p: Page| solo == Some(Solo::Page(p));
         let mut tasks = Vec::new();
@@ -2136,7 +2158,7 @@ impl App {
             tasks.push(self.refresh(Source::Media));
         }
         // DNS, the charge limit, the keyboard's light and Game Mode: tiles and a slider.
-        if shows(Section::Controls) || matches!(solo, Some(Solo::Page(_))) || (!mode_widgets && !on_panel.is_empty()) {
+        if shows(Section::Controls) || matches!(solo, Some(Solo::Page(_))) || (mode.has_panel() && !on_panel.is_empty()) {
             tasks.push(run(extras()));
         }
         if tiled(Tile::Displays) || paged(Page::Displays) {
@@ -2281,7 +2303,7 @@ impl App {
         // the way out. `open` starts the next one afresh.
         let Some(id) = self.popup.take() else { return menu };
         self.closing = Some((id, Instant::now()));
-        if self.mode_widgets {
+        if !self.mode.has_panel() {
             use cosmic::iced::platform_specific::shell::commands::layer_surface::destroy_layer_surface;
             self.applet_popup_open = false;
             if !self.prefs.is_pinned(Section::Windows) {
@@ -2469,7 +2491,7 @@ impl App {
             .class(if open(HeaderMenu::Power) { style::picked() } else { style::card_button() })
             .padding(8)
             .on_press(toggle(HeaderMenu::Power));
-        let grid_btn = (!crate::host::in_flatpak() && (!self.mode_widgets || self.popup.is_some())).then(|| {
+        let grid_btn = (!crate::host::in_flatpak() && (self.mode.has_panel() || self.popup.is_some())).then(|| {
             widget::tooltip(
                 action("view-grid-symbolic", Message::OpenDesktopGrid),
                 text::caption("Desktop widgets"),
@@ -3432,15 +3454,15 @@ impl App {
     /// The weather shown somewhere: on its card, as a desktop widget, or on the panel.
     fn weather_wanted(&self) -> bool {
         self.prefs.sections.contains(&Section::Weather)
-            || (self.mode_widgets && self.prefs.is_pinned(Section::Weather))
+            || (self.mode.hosts_widgets() && self.prefs.is_pinned(Section::Weather))
             || self.prefs.weather_panel
     }
 
     /// The air quality read with the weather: for its card, or the pollen alerts.
     fn air_wanted(&self) -> bool {
         let p = &self.prefs;
-        (p.pollen_alerts && !self.mode_widgets)
-            || ((p.sections.contains(&Section::Weather) || (self.mode_widgets && p.is_pinned(Section::Weather)))
+        (p.pollen_alerts && self.mode.owns_session())
+            || ((p.sections.contains(&Section::Weather) || (self.mode.hosts_widgets() && p.is_pinned(Section::Weather)))
                 && (p.weather_air || p.weather_pollen))
     }
 
@@ -3511,9 +3533,9 @@ impl App {
         // while its meter is left on the panel.
         p.sections.contains(&Section::Usage)
             || (p.is_pinned(Section::Usage)
-                && (self.mode_widgets || (p.usage_panel && !p.hidden_on_panel(Section::Usage))))
+                && (self.mode.hosts_widgets() || (p.usage_panel && !p.hidden_on_panel(Section::Usage))))
             // Set to stand on the panel always: its card in use or not.
-            || (!self.mode_widgets && p.panel_show(PanelItem::Usage) == PanelShow::Always)
+            || (self.mode.has_panel() && p.panel_show(PanelItem::Usage) == PanelShow::Always)
     }
 
     /// Changes a setting and keeps it (saved on a background thread so card
@@ -3591,7 +3613,7 @@ impl App {
             // The bell on the panel ringing at a new notification, the
             // battery's zap as it's plugged in; a page sliding in.
             || (animate
-                && ((!self.mode_widgets
+                && ((self.mode.has_panel()
                     && (self.notified.is_some_and(|(_, at)| recent(at))
                         || self.plugged.is_some_and(|at| at.elapsed() < flourish::ZAP)))
                     || (shown && recent(self.paged))))
@@ -3659,7 +3681,7 @@ impl App {
         }
         let at = Instant::now();
         // The applet's alone to tell: the desktop widgets' process ticks too.
-        self.eye_care.set_enabled(self.prefs.eye_care && !self.mode_widgets, at);
+        self.eye_care.set_enabled(self.prefs.eye_care && self.mode.owns_session(), at);
         let eye_task = if self.eye_care.tick(at) && !self.dnd {
             fire(desktop::remind(T.eye_care.to_string(), T.eye_care_notify.to_string()))
         } else {
@@ -3708,7 +3730,7 @@ impl App {
 
     /// The next meeting wanted, on the panel or as it starts or ends.
     fn meeting_wanted(&self) -> bool {
-        !self.mode_widgets
+        self.mode.owns_session()
             && (self.prefs.meeting_panel
                 || self.prefs.meeting_notify
                 || self.scene_wants(&crate::config::Trigger::MeetingStarts)
@@ -3726,7 +3748,7 @@ impl App {
         let in_open_popup = self.popup.is_some()
             && self.prefs.sections.contains(&Section::Windows)
             && !self.prefs.hidden_in_popup(Section::Windows);
-        let shown = in_open_popup || (self.mode_widgets && self.prefs.is_pinned(Section::Windows));
+        let shown = in_open_popup || (self.mode.hosts_widgets() && self.prefs.is_pinned(Section::Windows));
         let ids: Vec<String> =
             self.open_windows.iter().filter(|w| !new || !self.window_thumbs.contains_key(&w.id)).map(|w| w.id.clone()).collect();
         if shown
@@ -3749,7 +3771,7 @@ impl App {
     /// Nor by the desktop widgets' process, which sees the same triggers:
     /// the applet sets them, once (a command run, a light turned on).
     fn scenes_on(&mut self, ids: Vec<u32>) -> app::Task<Message> {
-        if preview().is_some() || self.mode_widgets {
+        if preview().is_some() || !self.mode.owns_session() {
             return Task::none();
         }
         let scenes: Vec<_> = ids.iter().filter_map(|id| self.prefs.scenes.iter().find(|s| s.id == *id).cloned()).collect();
@@ -3781,7 +3803,7 @@ impl App {
     fn meeting_started(&mut self) -> app::Task<Message> {
         let want_start = self.prefs.meeting_notify || self.scene_wants(&crate::config::Trigger::MeetingStarts);
         let want_end = self.scene_wants(&crate::config::Trigger::MeetingEnds);
-        if self.mode_widgets || (!want_start && !want_end) || private() {
+        if !self.mode.owns_session() || (!want_start && !want_end) || private() {
             return Task::none();
         }
         let now = self.now.time();
@@ -3852,7 +3874,7 @@ impl App {
     /// down by its icon, and the desktop's process shows the full screen one.
     fn layout(&self) -> Layout {
         match self.solo {
-            _ if self.mode_widgets => Layout::Fullscreen,
+            _ if self.mode == Mode::Widgets => Layout::Fullscreen,
             Some(_) => Layout::Dropdown,
             None => self.prefs.layout,
         }
@@ -3905,7 +3927,7 @@ impl App {
     }
 
     fn popup_screen(&self) -> (u32, u32) {
-        if self.mode_widgets || self.layout() == Layout::Fullscreen {
+        if self.mode == Mode::Widgets || self.layout() == Layout::Fullscreen {
             self.fullscreen_size.unwrap_or(self.screen)
         } else {
             self.screen
@@ -3948,21 +3970,21 @@ impl App {
     /// The snoozed notifications saved: the others go with the session,
     /// as COSMIC's do. Only the panel applet owns them.
     fn keep_notifications(&self) {
-        if self.mode_widgets {
+        if !self.mode.owns_session() {
             return;
         }
         notifications::save(&self.snoozed);
     }
 
     fn send_notifications_now(&self) -> app::Task<Message> {
-        if self.mode_widgets || private() {
+        if !self.mode.owns_session() || private() {
             return Task::none();
         }
         fire(widgets::send_notifications(notifications::encode_sync(&self.notifications)))
     }
 
     fn sync_notifications(&self) -> app::Task<Message> {
-        if self.mode_widgets || private() {
+        if !self.mode.owns_session() || private() {
             return Task::none();
         }
         if self.prefs.layout != Layout::Fullscreen && !self.prefs.is_pinned(Section::Notifications) {
@@ -3977,7 +3999,7 @@ impl App {
         let gone = |n: &Notification| app.is_none_or(|a| n.app == a);
         let live = self.notifications.iter().filter(|n| gone(n) && !n.restored).map(|n| n.id).collect();
         self.notifications.retain(|n| !gone(n));
-        if self.mode_widgets {
+        if !self.mode.owns_session() {
             return match app {
                 Some(app) => fire(widgets::emit_notification_command("dismiss_app", 0, app.to_owned())),
                 None => fire(widgets::emit_notification_command("clear", 0, String::new())),
@@ -3991,7 +4013,7 @@ impl App {
         let Some(n) = self.notifications.iter().find(|n| n.key == key).cloned() else { return Task::none() };
         self.notifications.retain(|n| n.key != key);
         let close = if close_popup { self.close() } else { Task::none() };
-        if self.mode_widgets {
+        if !self.mode.owns_session() {
             return Task::batch([close, fire(widgets::emit_notification_command("action", key, action))]);
         }
         self.keep_notifications();
@@ -4414,14 +4436,18 @@ impl cosmic::Application for App {
     const APP_ID: &'static str = crate::APP_ID;
 
     fn init(mut core: app::Core, flags: Flags) -> (Self, app::Task<Message>) {
-        let mode_widgets = matches!(flags, Flags::Widgets { .. });
+        let mode = match flags {
+            Flags::Applet => Mode::Applet,
+            Flags::Widgets { .. } => Mode::Widgets,
+            Flags::Standalone => Mode::Standalone,
+        };
         let (pending_edit, pending_fullscreen) = match flags {
             Flags::Widgets {
                 open_edit,
                 open_fullscreen,
                 keyed,
             } => (open_edit, open_fullscreen.then_some(keyed)),
-            Flags::Applet => (false, None),
+            Flags::Applet | Flags::Standalone => (false, None),
         };
         // Tab is ours: libcosmic's moves the focus through every window, the panel's button too.
         core.set_keyboard_nav(false);
@@ -4671,7 +4697,7 @@ impl cosmic::Application for App {
             groups_open: HashSet::new(),
             group_toggled: None,
             keys: 0,
-            mode_widgets,
+            mode,
             widget_surfaces: HashMap::new(),
             widget_applied: HashMap::new(),
             grid_overlay: None,
@@ -4716,7 +4742,7 @@ impl cosmic::Application for App {
         }
         // Kept notifications: owned by the panel applet only (their icons are
         // looked up in the apps' entries, off this thread).
-        if !app.mode_widgets {
+        if app.mode.owns_session() {
             tasks.push(run(async {
                 Message::NotificationsLoaded(tokio::task::spawn_blocking(notifications::load).await.unwrap_or_default())
             }));
@@ -4858,10 +4884,10 @@ impl cosmic::Application for App {
         app.apply_clock();
         app.find_zone();
         // The applet keeps the clipboard: its leftover pictures are its to clear.
-        if !app.mode_widgets && !private() {
+        if app.mode.owns_session() && !private() {
             crate::clipboard::tidy(&app.clipboard_history);
         }
-        if app.mode_widgets {
+        if app.mode.hosts_widgets() {
             tasks.extend(app.read_shown());
             tasks.push(app.reconcile_widgets());
             if app.pending_edit {
@@ -4911,7 +4937,7 @@ impl cosmic::Application for App {
 
     fn update(&mut self, message: Message) -> app::Task<Message> {
         match message {
-            Message::Toggle if !self.mode_widgets && self.prefs.layout == Layout::Fullscreen && preview().is_none() => {
+            Message::Toggle if self.mode.has_panel() && self.prefs.layout == Layout::Fullscreen && preview().is_none() => {
                 let close = if self.popup.is_some() { self.close() } else { Task::none() };
                 return Task::batch([close, self.sync_notifications(), fire(widgets::toggle_fullscreen(false))]);
             }
@@ -4923,7 +4949,7 @@ impl cosmic::Application for App {
             }
             Message::Toggle => return if self.popup.is_some() { self.close() } else { self.open() },
             // (A password being asked for keeps its page.)
-            Message::Solo(..) if self.mode_widgets || self.page == Page::Password => {}
+            Message::Solo(..) if !self.mode.has_panel() || self.page == Page::Password => {}
             Message::Solo(solo, at) => {
                 // The same icon again puts it away, as the button does the whole popup.
                 let again = self.popup.is_some() && self.solo == Some(solo);
@@ -4961,7 +4987,7 @@ impl cosmic::Application for App {
             // NetworkManager's question answered, not left hanging.
             Message::Escape if self.page == Page::Password => return self.update(Message::PasswordCancel),
             Message::Escape => return self.update(Message::Page(Page::Main)),
-            Message::Shortcut if !self.mode_widgets && self.prefs.layout == Layout::Fullscreen && preview().is_none() => {
+            Message::Shortcut if self.mode.has_panel() && self.prefs.layout == Layout::Fullscreen && preview().is_none() => {
                 let close = if self.popup.is_some() { self.close() } else { Task::none() };
                 return Task::batch([close, self.sync_notifications(), fire(widgets::toggle_fullscreen(true))]);
             }
@@ -5061,7 +5087,7 @@ impl cosmic::Application for App {
                     self.popup = None;
                     let close = self.close();
                     self.closing = Some((id, Instant::now()));
-                    if self.mode_widgets {
+                    if !self.mode.has_panel() {
                         self.applet_popup_open = false;
                         if !self.prefs.is_pinned(Section::Windows) {
                             self.window_thumbs.clear();
@@ -5228,8 +5254,8 @@ impl cosmic::Application for App {
                         || old.column_slots != self.prefs.column_slots)
                 {
                     let close = self.close();
-                    if (self.mode_widgets && self.prefs.layout != Layout::Fullscreen)
-                        || (!self.mode_widgets && self.prefs.layout == Layout::Fullscreen && preview().is_none())
+                    if (self.mode == Mode::Widgets && self.prefs.layout != Layout::Fullscreen)
+                        || (self.mode.has_panel() && self.prefs.layout == Layout::Fullscreen && preview().is_none())
                     {
                         tasks.push(close);
                     } else {
@@ -5253,7 +5279,7 @@ impl cosmic::Application for App {
                         tasks.push(self.read_recent_file_thumbs());
                     }
                 }
-                if self.mode_widgets {
+                if self.mode.hosts_widgets() {
                     if old.desktop_stacks != self.prefs.desktop_stacks
                         || old.desktop_gap != self.prefs.desktop_gap
                         || old.desktop_layer != self.prefs.desktop_layer
@@ -5274,7 +5300,7 @@ impl cosmic::Application for App {
                         && self.grid_overlay.is_none()
                         && self.header_menu.is_none()
                     {
-                        if self.prefs.layout != Layout::Fullscreen {
+                        if self.mode == Mode::Widgets && self.prefs.layout != Layout::Fullscreen {
                             self.save_note();
                             std::process::exit(0);
                         }
@@ -5285,7 +5311,7 @@ impl cosmic::Application for App {
                 } else if old.desktop_stacks.is_empty() && !self.prefs.desktop_stacks.is_empty() && preview().is_none() {
                     widgets::ensure_running(false);
                 }
-                if !self.mode_widgets
+                if self.mode.owns_session()
                     && ((old.layout != Layout::Fullscreen && self.prefs.layout == Layout::Fullscreen)
                         || (!old.is_pinned(Section::Notifications) && self.prefs.is_pinned(Section::Notifications)))
                 {
@@ -5646,7 +5672,7 @@ impl cosmic::Application for App {
                 // share as the card has it, used or left.
                 let left = self.prefs.usage_left;
                 let share = |used: f32| if left { 100.0 - used } else { used };
-                let told: Vec<_> = if self.mode_widgets {
+                let told: Vec<_> = if !self.mode.owns_session() {
                     Vec::new()
                 } else {
                     usage::alerts(&self.usage, &providers, &mut self.usage_told)
@@ -5939,7 +5965,7 @@ impl cosmic::Application for App {
                 {
                     self.editor_output = self.primary_output_name();
                 }
-                if self.mode_widgets {
+                if self.mode.hosts_widgets() {
                     return self.reconcile_widgets();
                 }
             }
@@ -5987,14 +6013,14 @@ impl cosmic::Application for App {
                     }
 
                     if !self.desktop_bounds_measured
-                        && (self.mode_widgets || name == self.core.applet.output_name || self.core.applet.output_name.is_empty())
+                        && (self.mode.hosts_widgets() || name == self.core.applet.output_name || self.core.applet.output_name.is_empty())
                     {
                         if self.screen != size {
                             self.screen = size;
                             outputs_changed = true;
                         }
                     }
-                    if self.mode_widgets {
+                    if self.mode.hosts_widgets() {
                         let mut tasks = Vec::new();
                         if outputs_changed {
                             tasks.push(self.reconcile_widgets());
@@ -6054,14 +6080,14 @@ impl cosmic::Application for App {
                 // Nor a preview: a slider coming three seconds in resizes the
                 // popup in the middle of a recording.
                 if self.ddc_due.is_some_and(|due| due <= now)
-                    && (!self.mode_widgets || self.popup.is_some() || self.prefs.is_pinned(Section::Controls))
+                    && (!self.mode.hosts_widgets() || self.popup.is_some() || self.prefs.is_pinned(Section::Controls))
                     && preview().is_none()
                 {
                     self.ddc_due = None;
                     tasks.push(run(async { Message::Monitors(ddc::monitors().await) }));
                 }
                 // Snoozed ones whose hour is up: back as new, the bell ringing.
-                if !self.mode_widgets && !self.snoozed.is_empty() {
+                if self.mode.owns_session() && !self.snoozed.is_empty() {
                     let back = notifications::due(&mut self.snoozed, std::time::SystemTime::now());
                     if !back.is_empty() {
                         for mut n in back {
@@ -6088,7 +6114,7 @@ impl cosmic::Application for App {
                 if std::mem::take(&mut self.clipboard_dirty) {
                     crate::clipboard::save_later(self.clipboard_history.clone());
                 }
-                if (!self.prefs.desktop_stacks.is_empty() || (self.mode_widgets && self.popup.is_some())) && !private() {
+                if (!self.prefs.desktop_stacks.is_empty() || (self.mode.hosts_widgets() && self.popup.is_some())) && !private() {
                     if crate::config::newer("alarms.json", &mut self.alarms_seen) {
                         self.alarms = crate::config::load_alarms();
                     }
@@ -6108,7 +6134,7 @@ impl cosmic::Application for App {
                     self.confetti = None;
                 }
                 // Alarms go by the wall clock: right after a suspend too.
-                if !self.mode_widgets && self.alarms.iter().any(|a| a.at <= wall.as_second()) {
+                if self.mode.owns_session() && self.alarms.iter().any(|a| a.at <= wall.as_second()) {
                     let rung = crate::alarms::ring(&mut self.alarms, &ZonedDateTime::now());
                     crate::config::save_alarms(&self.alarms);
                     chime |= !rung.is_empty();
@@ -6134,11 +6160,11 @@ impl cosmic::Application for App {
                     }
                 }
                 // On the desktop no popup opens to read them again: every five minutes.
-                if self.mode_widgets && self.slow_at.is_none_or(|at| at.elapsed() >= Duration::from_secs(300)) {
+                if self.mode.hosts_widgets() && self.slow_at.is_none_or(|at| at.elapsed() >= Duration::from_secs(300)) {
                     let pinned: Vec<Section> = self.prefs.desktop_stacks.iter().flat_map(|stack| stack.cards.iter().copied()).collect();
                     tasks.extend(self.read_slow(|section| pinned.contains(&section)));
                 }
-                if self.mode_widgets
+                if self.mode.hosts_widgets()
                     && self.prefs.is_pinned(Section::RecentFiles)
                     && self.recent_files_at.is_none_or(|at| at.elapsed() >= Duration::from_secs(60))
                 {
@@ -6179,7 +6205,7 @@ impl cosmic::Application for App {
                     }
                 }
                 // The script cards shown, each at its interval: only while in sight.
-                if (self.popup.is_some() && self.page == Page::Main) || self.mode_widgets {
+                if (self.popup.is_some() && self.page == Page::Main) || self.mode.hosts_widgets() {
                     let due: Vec<u32> = self
                         .prefs
                         .scripts
@@ -6187,7 +6213,7 @@ impl cosmic::Application for App {
                         .filter(|c| {
                             let s = Section::Script(c.id);
                             (self.popup.is_some() && self.page == Page::Main && self.in_popup(s))
-                                || (self.mode_widgets && self.prefs.is_pinned(s))
+                                || (self.mode.hosts_widgets() && self.prefs.is_pinned(s))
                         })
                         .filter(|c| self.scripts.get(&c.id).and_then(|s| s.at).is_none_or(|at| at.elapsed() >= c.every()))
                         .map(|c| c.id)
@@ -6199,7 +6225,7 @@ impl cosmic::Application for App {
                 // The machine's load every two seconds, while it shows.
                 // Its demo's before the popup opens: there from the first frame.
                 let system_visible = (self.popup.is_some() && self.in_popup(Section::System))
-                    || (self.mode_widgets && self.prefs.is_pinned(Section::System))
+                    || (self.mode.hosts_widgets() && self.prefs.is_pinned(Section::System))
                     || demo::card() == Some(Section::System);
                 if system_visible
                     && !self.sampling
@@ -6217,16 +6243,18 @@ impl cosmic::Application for App {
                 }
                 // The panel's network speed every two seconds, the popup open
                 // or not; while it's off, nothing is read.
-                if !self.mode_widgets {
+                if self.mode.has_panel() {
                     if !self.prefs.net_panel {
                         (self.traffic, self.speed, self.traffic_reading) = (None, (0.0, 0.0), false);
                     } else if !self.traffic_reading && self.traffic.is_none_or(|(at, _)| at.elapsed() >= Duration::from_millis(1900)) {
                         self.traffic_reading = true;
                         tasks.push(run(async { Message::Traffic(system::traffic().await) }));
                     }
+                }
+                if self.mode.owns_session() {
                     tasks.push(self.scenes_by_time());
                 }
-                if self.mode_widgets
+                if self.mode == Mode::Widgets
                     && self.prefs.desktop_stacks.is_empty()
                     && self.popup.is_none()
                     && self.grid_overlay.is_none()
@@ -6344,7 +6372,7 @@ impl cosmic::Application for App {
                 self.battery = battery;
                 self.peripherals = peripherals;
                 let at = self.charged_at();
-                if !self.mode_widgets
+                if self.mode.owns_session()
                     && let Some(b) = self.battery.as_ref().filter(|_| self.prefs.charge_alert)
                     && self.charge_alert.check(b.percent, b.charging, at)
                 {
@@ -6577,7 +6605,7 @@ impl cosmic::Application for App {
                     }
                     self.weather = weather;
                     // Not in a preview: its place isn't where the user is.
-                    if !self.mode_widgets && let Some(w) = self.weather.as_ref().filter(|_| !private()) {
+                    if self.mode.owns_session() && let Some(w) = self.weather.as_ref().filter(|_| !private()) {
                         // Do not disturb is the notification server's, as for the timers.
                         let mut alerts = Vec::new();
                         if self.prefs.weather_alerts {
@@ -6668,7 +6696,7 @@ impl cosmic::Application for App {
             Message::NotificationDismiss(key) => {
                 let live: Vec<u32> = self.notifications.iter().filter(|n| n.key == key && !n.restored).map(|n| n.id).collect();
                 self.notifications.retain(|n| n.key != key);
-                if self.mode_widgets {
+                if !self.mode.owns_session() {
                     return fire(widgets::emit_notification_command("dismiss", key, String::new()));
                 }
                 self.keep_notifications();
@@ -6679,7 +6707,7 @@ impl cosmic::Application for App {
             Message::NotificationSnooze(key) => {
                 if let Some(i) = self.notifications.iter().position(|n| n.key == key) {
                     let mut n = self.notifications.remove(i);
-                    if self.mode_widgets {
+                    if !self.mode.owns_session() {
                         return fire(widgets::emit_notification_command("snooze", key, String::new()));
                     }
                     n.snoozed_until = Some(std::time::SystemTime::now() + notifications::SNOOZE);
@@ -6692,7 +6720,7 @@ impl cosmic::Application for App {
                 if !self.prefs.muted_apps.contains(&app) {
                     self.pref(|p| p.muted_apps.push(app.clone()));
                 }
-                if self.mode_widgets {
+                if !self.mode.owns_session() {
                     self.notifications.retain(|n| n.app != app);
                     return fire(widgets::emit_notification_command("mute", 0, app));
                 }
@@ -7374,7 +7402,7 @@ impl cosmic::Application for App {
                 ));
             }
             Message::OpenDesktopGrid => {
-                if self.mode_widgets {
+                if self.mode.hosts_widgets() {
                     return Task::batch([self.close(), self.open_grid_overlay()]);
                 }
                 widgets::ensure_running(true);
@@ -7414,7 +7442,7 @@ impl cosmic::Application for App {
                     self.notifications = list;
                 }
             },
-            Message::WidgetApplet(event) if !self.mode_widgets => match event {
+            Message::WidgetApplet(event) if self.mode.has_panel() => match event {
                 widgets::AppletEvent::NotificationsWanted => return self.send_notifications_now(),
                 widgets::AppletEvent::NotificationCommand { kind, key, arg } => match kind.as_str() {
                     "action" => return self.notification_action(key, arg, false),
@@ -7608,7 +7636,7 @@ impl cosmic::Application for App {
             // less its panels and docks. A layer surface's first size comes
             // with its opening, not as a resize.
             Message::WindowOpened(id, size) => {
-                if self.mode_widgets && self.popup == Some(id) {
+                if self.mode.hosts_widgets() && self.popup == Some(id) {
                     let next = (size.width.round() as u32, size.height.round() as u32);
                     if next.0 >= 320 && next.1 >= 240 {
                         self.fullscreen_size = Some(next);
@@ -7616,7 +7644,7 @@ impl cosmic::Application for App {
                 }
             }
             Message::WindowResized(id, size) => {
-                if self.mode_widgets && self.popup == Some(id) {
+                if self.mode.hosts_widgets() && self.popup == Some(id) {
                     let next = (size.width.round() as u32, size.height.round() as u32);
                     if next.0 >= 320 && next.1 >= 240 {
                         self.fullscreen_size = Some(next);
@@ -7633,7 +7661,7 @@ impl cosmic::Application for App {
                 }
             }
             Message::PendingFullscreen => {
-                if self.mode_widgets
+                if self.mode.hosts_widgets()
                     && self.popup.is_none()
                     && let Some(keyed) = self.pending_fullscreen.take()
                 {
@@ -7648,12 +7676,12 @@ impl cosmic::Application for App {
 
     fn subscription(&self) -> Subscription<Message> {
         let fullscreen_capable = self.prefs.layout == Layout::Fullscreen || self.popup.is_some();
-        let pinned_audio = !self.mode_widgets
+        let pinned_audio = !self.mode.hosts_widgets()
             || fullscreen_capable
             || self.prefs.is_pinned(Section::Audio)
             || self.prefs.is_pinned(Section::Controls)
             || self.prefs.is_pinned(Section::Island);
-        let pinned_controls = !self.mode_widgets || fullscreen_capable || self.prefs.is_pinned(Section::Controls);
+        let pinned_controls = !self.mode.hosts_widgets() || fullscreen_capable || self.prefs.is_pinned(Section::Controls);
         let mut subs = vec![
             sys::changes().map(Message::Changed),
             if pinned_audio { audio::changes().map(|()| Message::AudioChanged) } else { Subscription::none() },
@@ -7661,9 +7689,9 @@ impl cosmic::Application for App {
             // A preview's settings are its own, never read again.
             if preview().is_some() { Subscription::none() } else { crate::config::prefs_changes().map(|()| Message::PrefsChanged) },
             // A preview leaves passwords to the Ctrl Space on the panel.
-            if self.mode_widgets || preview().is_some() { Subscription::none() } else { agent::subscription().map(Message::Secret) },
-            if self.mode_widgets || preview().is_some() { Subscription::none() } else { crate::shortcut::subscription().map(|()| Message::Shortcut) },
-            if self.mode_widgets {
+            if !self.mode.owns_session() || preview().is_some() { Subscription::none() } else { agent::subscription().map(Message::Secret) },
+            if !self.mode.owns_session() || preview().is_some() { Subscription::none() } else { crate::shortcut::subscription().map(|()| Message::Shortcut) },
+            if self.mode.hosts_widgets() {
                 widgets::subscription().map(Message::WidgetIpc)
             } else {
                 widgets::applet_subscription().map(Message::WidgetApplet)
@@ -7672,12 +7700,12 @@ impl cosmic::Application for App {
             if pinned_controls { desktop::screen_reader().map(Message::Reader) } else { Subscription::none() },
             workspaces::subscription().map(Message::Workspaces),
             iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick),
-            if !self.mode_widgets && preview().is_none() && (self.prefs.sections.contains(&Section::Clipboard) || self.prefs.is_pinned(Section::Clipboard)) {
+            if self.mode.owns_session() && preview().is_none() && (self.prefs.sections.contains(&Section::Clipboard) || self.prefs.is_pinned(Section::Clipboard)) {
                 crate::clipboard::subscription().map(Message::ClipboardRead)
             } else {
                 Subscription::none()
             },
-            if !self.mode_widgets
+            if self.mode.owns_session()
                 && preview().is_none()
                 && self.prefs.scenes.iter().any(|s| s.triggers.iter().any(|t| matches!(t, crate::config::Trigger::AppRunning(_))))
             {
@@ -7687,7 +7715,7 @@ impl cosmic::Application for App {
             },
             // Seconds on the panel: wake every 200 ms but only emit Message::Frame
             // when the wall-clock second actually rolls over (1 redraw/s instead of 4).
-            if !self.mode_widgets && self.prefs.clock && self.prefs.clock_seconds {
+            if self.mode.has_panel() && self.prefs.clock && self.prefs.clock_seconds {
                 Subscription::run_with("clock-seconds", |_| {
                     use cosmic::iced::stream;
                     use futures::SinkExt;
@@ -7805,7 +7833,7 @@ impl cosmic::Application for App {
                 }
             }),
         ];
-        if !self.mode_widgets {
+        if self.mode.owns_session() {
             subs.push(notifications::subscription().map(Message::Notification));
         }
         // Our notifications' buttons heard only while one of them is out.
@@ -7814,7 +7842,7 @@ impl cosmic::Application for App {
         }
         // KDE Connect's news, only while its card is in sight.
         if ((self.popup.is_some() && self.prefs.sections.contains(&Section::Phone))
-            || (self.mode_widgets && self.prefs.is_pinned(Section::Phone)))
+            || (self.mode.hosts_widgets() && self.prefs.is_pinned(Section::Phone)))
             && !private()
         {
             subs.push(phone::changes().map(|()| Message::PhoneChanged));
@@ -7830,11 +7858,11 @@ impl cosmic::Application for App {
             subs.push(iced::time::every(Duration::from_secs(300)).map(|_| Message::ReadToday));
         }
         // Updates: hourly; the system's updater refreshes the package lists.
-        if !self.mode_widgets || fullscreen_capable || self.prefs.is_pinned(Section::Status) {
+        if !self.mode.hosts_widgets() || fullscreen_capable || self.prefs.is_pinned(Section::Status) {
             subs.push(iced::time::every(Duration::from_secs(3600)).map(|_| Message::CheckUpdates));
         }
         // ponytail: polls /proc for cameras every 3 s; inotify on /dev/video* if that costs.
-        if !self.mode_widgets || fullscreen_capable || self.prefs.is_pinned(Section::Island) {
+        if !self.mode.hosts_widgets() || fullscreen_capable || self.prefs.is_pinned(Section::Island) {
             subs.push(iced::time::every(Duration::from_secs(3)).map(|_| Message::CheckCamera));
         }
         if let Some(every) = self.frame_rate() {
@@ -7858,7 +7886,7 @@ impl cosmic::Application for App {
     }
 
     fn view<'a>(&'a self) -> Element<'a, Message> {
-        if self.mode_widgets {
+        if !self.mode.has_panel() {
             return text::body("").into();
         }
         let applet = &self.core.applet;
@@ -8416,6 +8444,13 @@ mod tests {
         // A one-slot column takes two halves a row, a five-slot one all of these.
         assert_eq!(rows_with_cap(&tiles, &small, 2).iter().map(Vec::len).collect::<Vec<_>>(), [1, 2, 1, 1]);
         assert_eq!(rows_with_cap(&tiles, &small, 10).len(), 1);
+    }
+
+    #[test]
+    fn mode_roles() {
+        assert!(Mode::Applet.has_panel() && Mode::Applet.owns_session() && !Mode::Applet.hosts_widgets());
+        assert!(!Mode::Widgets.has_panel() && !Mode::Widgets.owns_session() && Mode::Widgets.hosts_widgets());
+        assert!(!Mode::Standalone.has_panel() && Mode::Standalone.owns_session() && Mode::Standalone.hosts_widgets());
     }
 
     #[test]

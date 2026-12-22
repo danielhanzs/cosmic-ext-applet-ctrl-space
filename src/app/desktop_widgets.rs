@@ -931,7 +931,7 @@ impl App {
     }
 
     pub(super) fn reconcile_widgets(&mut self) -> app::Task<Message> {
-        if !self.mode_widgets {
+        if !self.mode.hosts_widgets() {
             return Task::none();
         }
         // Not before the outputs are known: a surface made on a guessed one is
