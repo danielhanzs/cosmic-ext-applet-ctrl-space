@@ -212,6 +212,25 @@ Ctrl Space needs COSMIC 1.11 or newer. A few parts need extra packages:
 
 </details>
 
+### Other Wayland desktops
+
+Outside COSMIC, Ctrl Space runs standalone on any Wayland compositor that
+supports `zwlr_layer_shell_v1` (KDE Plasma, Hyprland, Sway, niri, labwc,
+Wayfire, river, etc.):
+
+```sh
+ctrl-space --standalone   # or: cosmic-ext-applet-ctrl-space --standalone
+```
+
+Open or close the popup from the StatusNotifierItem tray icon, or bind your
+desktop's global shortcut to `ctrl-space --toggle`. The `.deb` package installs
+`/usr/bin/ctrl-space` and an XDG autostart entry
+(`/etc/xdg/autostart/io.github.danielhanzs.CtrlSpace.Standalone.desktop`,
+`NotShowIn=COSMIC;GNOME;`).
+
+Features that require COSMIC-specific protocols or settings are hidden
+automatically where the desktop does not expose an equivalent.
+
 ## What's in it
 
 **On the panel:** network, Bluetooth, volume, battery and notification icons,

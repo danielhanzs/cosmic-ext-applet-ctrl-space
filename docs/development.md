@@ -78,6 +78,8 @@ settings are the defaults, and nothing of yours is read, started or saved.
 | `src/icons.rs`, `src/style.rs` | drawn icons and QR codes; tile and button styles |
 | `src/swipe.rs` | lets sideways swipes reach sideways lists inside the popup |
 | `src/host.rs`, `src/bus.rs` | host programs and files (from a Flatpak too); shared D-Bus connections |
+| `src/platform/` | desktop & Wayland global detection (`env`), capability gating (`caps`), desktop command factory (`commands`), sysfs/logind brightness (`brightness`), portal color scheme (`theme`), and standalone popup placement (`placement`) |
+| `src/tray.rs` | StatusNotifierItem tray icon and `com.canonical.dbusmenu` menu for `--standalone` |
 | `i18n/<language>/cosmic_ext_applet_ctrl_space.ftl` | the words, one file per language |
 
 Ctrl Space listens to NetworkManager, BlueZ, UPower, power-profiles-daemon,
@@ -251,6 +253,40 @@ manifest), regenerates `flatpak/cargo-sources.json`, runs the tests, commits,
 tags and pushes, then updates the cosmic-flatpak fork in `../cosmic-flatpak`
 (a new update branch, or the one named), where you write that commit's
 message, and prints the links for the GitHub release and the pull request.
+
+## Standalone mode
+
+Outside COSMIC, `cosmic-ext-applet-ctrl-space --standalone` (symlinked as
+`ctrl-space --standalone` in the `.deb` package) runs as a single process
+hosting:
+
+- a layer-shell popup (`zwlr_layer_shell_v1`, `Layer::Top`, closes on `Esc` or
+  `LayerEvent::Unfocused`), anchored to the tray click coordinates or the
+  configured screen corner (`popup_corner`),
+- a StatusNotifierItem tray icon and `com.canonical.dbusmenu` context menu
+  (Settings, Edit widgets, Quit), re-registering if a watcher appears later,
+- the `--toggle` D-Bus listener and desktop widgets in the same process.
+
+If `zwlr_layer_shell_v1` is not advertised by the compositor (e.g. GNOME or
+X11), `--standalone` sends a desktop notification, prints a message to stderr,
+and exits with status `1`.
+
+### Measured idle cost (COSMIC, 60 s, popup closed)
+
+Measured using `/proc/<pid>/stat` (`utime + stime` delta divided by `CLK_TCK`)
+and `/proc/<pid>/status` (`VmRSS`), pausing the panel applet with `SIGSTOP`
+while measuring `--standalone` and resuming it with `SIGCONT` afterwards:
+
+| Mode | CPU / 60 s | CPU % | VmRSS | Notes |
+|---|---:|---:|---:|---|
+| Live COSMIC panel applet (`PID 2667775`) | 0.330 s | 0.55% | 28.35 MiB | No `--widgets` daemon running; `VmSwap: 6.11 MiB` (~34.46 MiB total) |
+| `--standalone` (default `wgpu`) | 0.290 s | 0.48% | 42.52 MiB | Fresh release binary |
+| `--standalone` (`ICED_BACKEND=tiny-skia`) | 0.320 s | 0.53% | 43.21 MiB | Fresh release binary |
+
+Default `wgpu` beat both the panel applet and `tiny-skia` on idle CPU. RSS was
+higher (~8 MiB above the applet's `VmRSS + VmSwap`) because `--standalone` ran
+freshly as a single process with widget hosting, the SNI tray connection, and
+the dedicated D-Bus `BecomeMonitor` notification connection.
 
 ## Translations
 
