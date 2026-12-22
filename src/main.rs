@@ -36,6 +36,7 @@ mod media;
 mod moon;
 mod notifications;
 mod phone;
+mod platform;
 mod pomodoro;
 mod profiles;
 mod recent_files;
