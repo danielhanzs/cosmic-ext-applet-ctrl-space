@@ -256,16 +256,18 @@ pub fn launch(app: &DesktopApp) {
         return;
     };
     if app.terminal {
-        let mut args: Vec<&str> = vec![
-            "-c",
-            "if command -v cosmic-term >/dev/null 2>&1; then exec cosmic-term -e \"$@\"; \
-             elif command -v x-terminal-emulator >/dev/null 2>&1; then exec x-terminal-emulator -e \"$@\"; \
-             else exec \"$@\"; fi",
-            "--",
-            program.as_str(),
-        ];
-        args.extend(rest.iter().map(String::as_str));
-        crate::host::spawn("sh", &args);
+        let mut cmd_args: Vec<&str> = Vec::with_capacity(rest.len() + 1);
+        cmd_args.push(program.as_str());
+        cmd_args.extend(rest.iter().map(String::as_str));
+        if let Some(full) = crate::platform::commands::in_terminal(&cmd_args)
+            && let Some((term, term_args)) = full.split_first()
+        {
+            let term_refs: Vec<&str> = term_args.iter().map(String::as_str).collect();
+            crate::host::spawn(term, &term_refs);
+        } else {
+            let rest_refs: Vec<&str> = rest.iter().map(String::as_str).collect();
+            crate::host::spawn(program, &rest_refs);
+        }
     } else {
         let rest_refs: Vec<&str> = rest.iter().map(String::as_str).collect();
         crate::host::spawn(program, &rest_refs);

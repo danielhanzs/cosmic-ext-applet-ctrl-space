@@ -108,12 +108,12 @@ pub async fn act(user: bool, action: &'static str, unit: String) -> Result<(), S
 
 /// Its journal, followed, in a terminal.
 pub fn logs(user: bool, unit: &str) {
-    let mut args = vec!["-e", "journalctl"];
+    let mut args = vec!["journalctl"];
     if user {
         args.push("--user");
     }
     args.extend(["--follow", "--lines", "200", "--unit", unit]);
-    crate::host::spawn("cosmic-term", &args);
+    crate::platform::commands::spawn_in_terminal(&args);
 }
 
 /// Those whose name or description has `query` (any case); the failed ones

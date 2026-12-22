@@ -179,17 +179,13 @@ fn format_error(err: &str) -> String {
 /// Keeps the terminal open on non-zero exit so errors stay readable.
 pub fn ssh(target: &str) {
     if crate::dev::safe_word(target) {
-        crate::host::spawn(
-            "cosmic-term",
-            &[
-                "-e",
-                "sh",
-                "-c",
-                "ssh -- \"$1\"; code=$?; if [ $code -ne 0 ]; then printf '\\n[exit %d] Press Enter to close...' \"$code\"; read -r _; fi",
-                "--",
-                target,
-            ],
-        );
+        crate::platform::commands::spawn_in_terminal(&[
+            "sh",
+            "-c",
+            "ssh -- \"$1\"; code=$?; if [ $code -ne 0 ]; then printf '\\n[exit %d] Press Enter to close...' \"$code\"; read -r _; fi",
+            "--",
+            target,
+        ]);
     }
 }
 

@@ -151,25 +151,27 @@ async fn run(args: &[&str]) {
 
 /// A terminal in the stack's folder, for what the card doesn't do.
 pub fn terminal_in(folder: &str) {
-    if folder.starts_with('/') && !folder.contains('\0') {
-        crate::host::spawn("cosmic-term", &["--working-directory", folder]);
+    if folder.starts_with('/') && !folder.contains('\0')
+        && let Some(cmd) = crate::platform::commands::resolve(crate::platform::commands::Action::Terminal)
+        && let Some((term, _)) = cmd.split_first()
+    {
+        crate::host::spawn(term, &["--working-directory", folder]);
     }
 }
 
 /// The container's log, followed, in a terminal.
 pub fn logs(id: &str) {
     if is_safe_id(id) {
-        crate::host::spawn("cosmic-term", &["-e", "docker", "logs", "--follow", "--tail", "500", "--", id]);
+        crate::platform::commands::spawn_in_terminal(&["docker", "logs", "--follow", "--tail", "500", "--", id]);
     }
 }
 
 /// A shell in the container, in a terminal: bash where it has it.
 pub fn shell(id: &str) {
     if is_safe_id(id) {
-        crate::host::spawn(
-            "cosmic-term",
-            &["-e", "docker", "exec", "-it", "--", id, "sh", "-c", "command -v bash >/dev/null && exec bash || exec sh"],
-        );
+        crate::platform::commands::spawn_in_terminal(&[
+            "docker", "exec", "-it", "--", id, "sh", "-c", "command -v bash >/dev/null && exec bash || exec sh",
+        ]);
     }
 }
 

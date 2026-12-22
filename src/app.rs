@@ -1223,6 +1223,7 @@ pub enum Message {
     ScriptRun(u32),
     ScriptCommand(u32, String),
     Spawn(&'static str, &'static [&'static str]),
+    Run(crate::platform::commands::Action),
     HeaderMenu(Option<HeaderMenu>),
     /// The header's menu drawn at a new size: its blur asked for again.
     MenuFrost(window::Id, iced::Size),
@@ -1715,7 +1716,7 @@ impl App {
                 match self.net.vpns.first() {
                     // The one used last.
                     Some(vpn) => self.update(Message::Connect(vpn.path.clone())),
-                    None => self.update(Message::Spawn("cosmic-settings", &["vpn"])),
+                    None => self.update(Message::Run(crate::platform::commands::Action::Settings(&["vpn"]))),
                 }
             }
             Tile::Power => {
@@ -1775,8 +1776,8 @@ impl App {
                 desktop::set_high_contrast(!self.core.system_theme().cosmic().is_high_contrast);
                 Task::none()
             }
-            Tile::Screenshot => self.update(Message::Spawn("cosmic-screenshot", &[])),
-            Tile::Workspaces => self.update(Message::Spawn("cosmic-workspaces", &[])),
+            Tile::Screenshot => self.update(Message::Run(crate::platform::commands::Action::Screenshot)),
+            Tile::Workspaces => self.update(Message::Run(crate::platform::commands::Action::Overview)),
             Tile::Pomodoro => self.update(Message::PomodoroToggle),
             Tile::Dns => self.update(Message::Page(Page::Dns)),
             Tile::Displays => self.update(Message::Page(Page::Displays)),
@@ -2468,8 +2469,9 @@ impl App {
                 .align_y(Alignment::Center)
                 .push(icon::from_name("software-update-available-symbolic").size(16))
                 .push(text::caption(self.updates.to_string()));
+            let store = crate::platform::commands::resolve(crate::platform::commands::Action::AppStore).is_some();
             row = row.push(widget::tooltip(
-                button::custom(badge).class(style::card_button()).padding(8).on_press(Message::Spawn("cosmic-store", &[])),
+                button::custom(badge).class(style::card_button()).padding(8).on_press_maybe(store.then_some(Message::Run(crate::platform::commands::Action::AppStore))),
                 text::caption(T.updates),
                 widget::tooltip::Position::Bottom,
             ));
@@ -2501,9 +2503,12 @@ impl App {
         // Ctrl Space's own settings: Ctrl Space's sign with a pencil, so it's not taken
         // for COSMIC's gear beside it.
         let settings = button::icon(icons::ctrl_space_settings()).class(style::card_button()).padding(8).on_press(Message::OpenSettings(None));
+        let sys_settings = crate::platform::commands::resolve(crate::platform::commands::Action::Settings(&[]))
+            .is_some()
+            .then(|| action("emblem-system-symbolic", Message::Run(crate::platform::commands::Action::Settings(&[]))));
         row.push_maybe(grid_btn)
             .push(widget::tooltip(settings, text::caption(crate::settings::window_title()), widget::tooltip::Position::Bottom))
-            .push(action("emblem-system-symbolic", Message::Spawn("cosmic-settings", &[])))
+            .push_maybe(sys_settings)
             .push(frost::anchor(power, HeaderMenu::Power.anchor()))
             .into()
     }
@@ -2513,19 +2518,20 @@ impl App {
     /// COSMIC's own dialog counts down before logging out, restarting or
     /// shutting down, so a slip can still be taken back.
     fn menu_view(&self, which: HeaderMenu, id: window::Id) -> Element<'_, Message> {
+        use crate::platform::commands::{Action, resolve};
         type Entry = (&'static str, &'static str, Message);
         let lock: Entry = ("system-lock-screen-symbolic", T.lock, Message::Spawn("loginctl", &["lock-session"]));
-        let log_out: Entry = ("system-log-out-symbolic", T.log_out, Message::Spawn("cosmic-osd", &["log-out"]));
-        let account: Entry = ("system-users-symbolic", T.account_settings, Message::Spawn("cosmic-settings", &["users"]));
+        let log_out = resolve(Action::LogOut).map(|_| ("system-log-out-symbolic", T.log_out, Message::Run(Action::LogOut)));
+        let account = resolve(Action::Settings(&["users"])).map(|_| ("system-users-symbolic", T.account_settings, Message::Run(Action::Settings(&["users"]))));
         let suspend: Entry = ("system-suspend-symbolic", T.suspend, Message::Spawn("systemctl", &["suspend"]));
-        let restart: Entry = ("system-reboot-symbolic", T.restart, Message::Spawn("cosmic-osd", &["restart"]));
-        let shut_down: Entry = ("system-shutdown-symbolic", T.shut_down, Message::Spawn("cosmic-osd", &["shutdown"]));
-        let entries = match which {
-            HeaderMenu::Account => vec![lock, log_out, account],
+        let restart = resolve(Action::Restart).map(|_| ("system-reboot-symbolic", T.restart, Message::Run(Action::Restart)));
+        let shut_down = resolve(Action::ShutDown).map(|_| ("system-shutdown-symbolic", T.shut_down, Message::Run(Action::ShutDown)));
+        let entries: Vec<Entry> = match which {
+            HeaderMenu::Account => [Some(lock), log_out, account].into_iter().flatten().collect(),
             // No name to open the account's menu from: locking and logging
             // out lead the power menu instead.
-            HeaderMenu::Power if self.user.is_none() => vec![lock, log_out, suspend, restart, shut_down],
-            HeaderMenu::Power => vec![suspend, restart, shut_down],
+            HeaderMenu::Power if self.user.is_none() => [Some(lock), log_out, Some(suspend), restart, shut_down].into_iter().flatten().collect(),
+            HeaderMenu::Power => [Some(suspend), restart, shut_down].into_iter().flatten().collect(),
         };
         let mut menu = widget::Column::new();
         for (name, label, message) in entries {
@@ -3595,7 +3601,8 @@ impl App {
         match tile {
             Tile::Dnd => caps.dnd,
             Tile::Tiling => caps.tiling,
-            Tile::Workspaces => caps.cosmic_config,
+            Tile::Workspaces => crate::platform::commands::resolve(crate::platform::commands::Action::Overview).is_some(),
+            Tile::Screenshot => crate::platform::commands::resolve(crate::platform::commands::Action::Screenshot).is_some(),
             Tile::Keyboard => caps.keyboard_layout,
             Tile::Touchpad => caps.touchpad,
             Tile::Displays => caps.displays,
@@ -4311,15 +4318,24 @@ pub struct Suggestion {
 }
 
 impl Suggestion {
-    fn all() -> [Suggestion; 5] {
-        let s = |name, command, icon| Suggestion { name, command, icon };
+    fn all() -> Vec<Suggestion> {
+        use crate::platform::commands::{Action, resolve};
+        let item = |name: &'static str, action: Action, icon: &'static str| {
+            let cmd = resolve(action)?;
+            let first = cmd.first()?;
+            let leaked: &'static str = Box::leak(first.clone().into_boxed_str());
+            Some(Suggestion { name, command: leaked, icon })
+        };
         [
-            s(T.terminal, "cosmic-term", "utilities-terminal-symbolic"),
-            s(T.files, "cosmic-files", "system-file-manager-symbolic"),
-            s(T.text_editor, "cosmic-edit", "accessories-text-editor-symbolic"),
-            s(T.system_monitor, "observatory", "utilities-system-monitor-symbolic"),
-            s(T.app_store, "cosmic-store", "system-software-install-symbolic"),
+            item(T.terminal, Action::Terminal, "utilities-terminal-symbolic"),
+            item(T.files, Action::Files, "system-file-manager-symbolic"),
+            item(T.text_editor, Action::TextEditor, "accessories-text-editor-symbolic"),
+            Some(Suggestion { name: T.system_monitor, command: "observatory", icon: "utilities-system-monitor-symbolic" }),
+            item(T.app_store, Action::AppStore, "system-software-install-symbolic"),
         ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
 
     /// The ones installed on the host.
@@ -7424,6 +7440,10 @@ impl cosmic::Application for App {
             }
             Message::Spawn(program, args) => {
                 crate::host::spawn(program, args);
+                return self.close();
+            }
+            Message::Run(action) => {
+                crate::platform::commands::spawn(action);
                 return self.close();
             }
             Message::HeaderMenu(menu) => {

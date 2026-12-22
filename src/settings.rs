@@ -2249,7 +2249,8 @@ impl Settings {
             .filter(|t| match t {
                 Tile::Dnd => caps.dnd,
                 Tile::Tiling => caps.tiling,
-                Tile::Workspaces => caps.cosmic_config,
+                Tile::Workspaces => crate::platform::commands::resolve(crate::platform::commands::Action::Overview).is_some(),
+                Tile::Screenshot => crate::platform::commands::resolve(crate::platform::commands::Action::Screenshot).is_some(),
                 Tile::Keyboard => caps.keyboard_layout,
                 Tile::Touchpad => caps.touchpad,
                 Tile::Displays => caps.displays,
@@ -3912,7 +3913,7 @@ impl Application for Settings {
                 }
             }
             Message::Frame => {}
-            Message::OpenShortcuts => crate::host::spawn("cosmic-settings", &["keyboard"]),
+            Message::OpenShortcuts => crate::platform::commands::spawn(crate::platform::commands::Action::Settings(&["keyboard"])),
             Message::CtrlSpace(on) => {
                 if crate::config::previewing() {
                     self.ctrl_space = on;

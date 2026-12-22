@@ -89,7 +89,7 @@ fn parse_ssh(text: &str) -> Vec<SshHost> {
 /// `ssh <destination>` in COSMIC's terminal.
 pub fn ssh(destination: &str) {
     if safe_word(destination) {
-        crate::host::spawn("cosmic-term", &["-e", "ssh", "--", destination]);
+        crate::platform::commands::spawn_in_terminal(&["ssh", "--", destination]);
     }
 }
 

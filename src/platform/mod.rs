@@ -6,6 +6,7 @@
 //! the rest of the app consumes `caps()` and factory outputs.
 
 pub mod caps;
+pub mod commands;
 
 use std::collections::BTreeSet;
 use std::sync::OnceLock;

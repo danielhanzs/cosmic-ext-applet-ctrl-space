@@ -65,6 +65,10 @@ impl App {
     /// divider as a square menu row running the popup's full width, so it
     /// stays outside the page's padding.
     fn more(&self, label: &'static str, page: &'static [&'static str]) -> Element<'_, Message> {
+        let action = crate::platform::commands::Action::Settings(page);
+        if crate::platform::commands::resolve(action).is_none() {
+            return widget::space().height(8).into();
+        }
         widget::Column::new()
             .push(container(widget::divider::horizontal::default()).padding([4, 14, 4, 14]))
             .push(
@@ -72,7 +76,7 @@ impl App {
                     .class(theme::Button::AppletMenu)
                     .padding([10, 24])
                     .width(Length::Fill)
-                    .on_press(Message::Spawn("cosmic-settings", page)),
+                    .on_press(Message::Run(action)),
             )
             .push(widget::space().height(8))
             .into()
