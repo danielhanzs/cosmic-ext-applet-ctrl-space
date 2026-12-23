@@ -69,12 +69,11 @@ pub fn save(entries: &[Entry]) {
     crate::config::save_list(crate::config::private("clipboard.json"), entries, "clipboard history");
 }
 
-/// Saved from a thread of its own (written and synced to disk: not on the
-/// thread that draws), one at a time, and a list never written over by an
-/// earlier one.
+/// Saved off the UI thread via Tokio's blocking pool (compact JSON, written
+/// and synced to disk), one at a time, never overwritten by an earlier snapshot.
 pub fn save_later(entries: Vec<Entry>) {
     let at = Instant::now();
-    std::thread::spawn(move || {
+    tokio::task::spawn_blocking(move || {
         static WRITTEN: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
         let mut written = WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
         if written.is_none_or(|w| w < at) {
@@ -288,12 +287,24 @@ pub fn clear_unpinned(entries: &mut Vec<Entry>) -> bool {
     entries.len() != before
 }
 
+/// Case-insensitive substring check without allocating for ASCII strings.
+fn contains_ignore_case(hay: &str, needle_lower: &str) -> bool {
+    if hay.is_ascii() && needle_lower.is_ascii() {
+        let nb = needle_lower.as_bytes();
+        if nb.is_empty() {
+            return true;
+        }
+        return hay.as_bytes().windows(nb.len()).any(|w| w.eq_ignore_ascii_case(nb));
+    }
+    hay.to_lowercase().contains(needle_lower)
+}
+
 /// The entries matching `query` (case aside), the pinned ones first, each
 /// group latest first. Read as far as is shown: a card asks at each frame.
 pub fn visible<'a>(entries: &'a [Entry], query: &str) -> impl Iterator<Item = &'a Entry> {
     let q = query.trim().to_lowercase();
     let pinned = |want: bool| entries.iter().filter(move |e| e.pinned == want);
-    pinned(true).chain(pinned(false)).filter(move |e| q.is_empty() || e.text.to_lowercase().contains(&q))
+    pinned(true).chain(pinned(false)).filter(move |e| q.is_empty() || contains_ignore_case(&e.text, &q))
 }
 
 /// A clipboard entry on one line, truncated safely at char boundaries.
@@ -319,7 +330,7 @@ fn process_image(raw: &[u8], is_png: bool) -> Option<Captured> {
         return None;
     }
     let mut hash = std::hash::DefaultHasher::new();
-    rgba.as_raw().hash(&mut hash);
+    raw.hash(&mut hash);
     let filename = format!("img-{:016x}.png", hash.finish());
     let path = images_dir()?.join(&filename);
     if !path.exists() {

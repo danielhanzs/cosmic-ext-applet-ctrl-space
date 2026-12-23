@@ -400,7 +400,7 @@ impl<M> canvas::Program<M, cosmic::Theme, Renderer> for Dial {
 /// `grow` of their height.
 #[derive(Clone, PartialEq)]
 pub struct Curve {
-    pub values: Vec<f32>,
+    pub values: std::sync::Arc<[f32]>,
     pub grow: f32,
 }
 

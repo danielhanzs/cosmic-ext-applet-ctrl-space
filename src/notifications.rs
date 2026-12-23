@@ -556,6 +556,12 @@ fn desktop_icon(app: &str, desktop_entry: Option<&str>) -> Option<String> {
     if let Some(found) = FOUND.lock().ok()?.get_or_insert_default().get(&key) {
         return found.clone();
     }
+    if let Ok(mut map) = FOUND.lock()
+        && let Some(m) = map.as_mut()
+        && m.len() >= 512
+    {
+        m.clear();
+    }
     let mut entries = ENTRIES.lock().ok()?;
     // Read again a minute on, for apps installed since.
     if entries.as_ref().is_some_and(|(at, _)| at.elapsed() > std::time::Duration::from_secs(60)) {

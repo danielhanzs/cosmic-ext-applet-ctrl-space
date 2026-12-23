@@ -9,7 +9,7 @@ impl App {
         let mut row = widget::Row::new()
             .spacing(8)
             .align_y(Alignment::Center)
-            .push(button::icon(icon::from_name("go-previous-symbolic")).class(style::card_button()).padding(8).on_press(Message::Page(Page::Main)))
+            .push(button::icon(icons::named("go-previous-symbolic")).class(style::card_button()).padding(8).on_press(Message::Page(Page::Main)))
             .push(text::title4(title.to_string()).width(Length::Fill));
         if let Some((on, message)) = toggle {
             row = row.push(widget::toggler(on).on_toggle(message));
@@ -306,7 +306,7 @@ impl App {
                             .spacing(8)
                             .padding([4, INSET])
                             .align_y(Alignment::Center)
-                            .push(icon::from_name("drive-removable-media-symbolic").size(20))
+                            .push(icon::icon(icons::named("drive-removable-media-symbolic")).size(20))
                             .push(
                                 button::custom(
                                     widget::Column::new()
@@ -318,7 +318,7 @@ impl App {
                                 .on_press(Message::OpenPath(drive.mount.clone())),
                             )
                             .push(widget::tooltip(
-                                button::icon(icon::from_name("media-eject-symbolic"))
+                                button::icon(icons::named("media-eject-symbolic"))
                                     .class(style::card_button())
                                     .padding(6)
                                     .on_press_maybe((!self.ejecting).then(|| Message::Eject(drive.clone()))),
@@ -344,7 +344,7 @@ impl App {
                                 .align_y(Alignment::Center)
                                 .push(widget::Column::new().push(text::caption(label)).push(text::body(value.clone())).width(Length::Fill))
                                 .push(widget::tooltip(
-                                    button::icon(icon::from_name(flourish::copy_icon(self.copied.as_ref(), &value)))
+                                    button::icon(icons::named(flourish::copy_icon(self.copied.as_ref(), &value)))
                                         .class(style::card_button())
                                         .padding(6)
                                         .on_press(Message::Copy(value)),
@@ -575,7 +575,7 @@ impl App {
         let footer = footer.map(|(label, page)| self.more(label, page));
         let bottom = if footer.is_some() { 0.0 } else { 14.0 };
         let page = widget::Column::new().push(container(column).padding([14.0, 0.0, bottom, 0.0])).push_maybe(footer);
-        container(page).padding(iced::Padding { left: slide, ..Default::default() }).into()
+        if slide > 0.1 { moved(page, Vector::new(slide, 0.0)).into() } else { page.into() }
     }
 
     pub(super) fn password_page(&self) -> Element<'_, Message> {
@@ -623,7 +623,7 @@ fn battery_health(h: &sys::BatteryHealth) -> Element<'static, Message> {
     }
     if h.history.len() > 1 {
         column = column.push(text::caption(T.charge_history)).push(
-            iced::widget::canvas(sky::Kept(sky::Curve { values: h.history.clone(), grow: 1.0 }))
+            iced::widget::canvas(sky::Kept(sky::Curve { values: std::sync::Arc::from(h.history.as_slice()), grow: 1.0 }))
                 .width(Length::Fill)
                 .height(Length::Fixed(40.0)),
         );
@@ -700,7 +700,7 @@ fn item_body(icon_handle: icon::Handle, title: String, subtitle: Option<String>,
     if checked {
         // The tick in the accent, as COSMIC marks what's picked.
         let accent = |theme: &cosmic::Theme| iced::widget::svg::Style { color: Some(theme.cosmic().accent_color().into()) };
-        row = row.push(icon::from_name("object-select-symbolic").size(16).icon().class(theme::Svg::Custom(std::rc::Rc::new(accent))));
+        row = row.push(icon::icon(icons::named("object-select-symbolic")).size(16).class(theme::Svg::Custom(std::rc::Rc::new(accent))));
     }
     row.into()
 }

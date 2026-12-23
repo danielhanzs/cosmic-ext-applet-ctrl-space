@@ -78,6 +78,33 @@ fn label(device: &serde_json::Value, name: &str) -> String {
         .to_string()
 }
 
+/// Lightweight audio snapshot for the panel when the popup is closed:
+/// skips enumerating sinks, sources, and playback streams (3 subprocesses
+/// instead of 8).
+pub async fn read_panel() -> (f32, bool, f32, bool, Vec<String>) {
+    let (sink, source, outputs) = tokio::join!(
+        run("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"]),
+        run("wpctl", &["get-volume", "@DEFAULT_AUDIO_SOURCE@"]),
+        run("pactl", &["-f", "json", "list", "source-outputs"]),
+    );
+    tokio::task::spawn_blocking(move || {
+        let (volume, muted) = sink.as_deref().and_then(parse_volume).unwrap_or((0.0, true));
+        let (mic_volume, mic_muted) = source.as_deref().and_then(parse_volume).unwrap_or((0.0, true));
+        let mut recording: Vec<String> = outputs
+            .and_then(|t| serde_json::from_str::<Vec<serde_json::Value>>(&t).ok())
+            .unwrap_or_default()
+            .iter()
+            .filter(|o| o["properties"]["stream.monitor"].as_str() != Some("true"))
+            .filter_map(|o| o["properties"]["application.name"].as_str().map(str::to_string))
+            .collect();
+        recording.sort();
+        recording.dedup();
+        (volume, muted, mic_volume, mic_muted, recording)
+    })
+    .await
+    .unwrap_or((0.0, true, 0.0, true, Vec::new()))
+}
+
 pub async fn read() -> Audio {
     let (sink, source, sinks, default, outputs, sources, default_source, sink_inputs) = tokio::join!(
         run("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"]),

@@ -50,7 +50,7 @@
         {
           "type": "git",
           "url": "https://github.com/danielhanzs/ctrl-space.git",
-          "tag": "v2.5.0",
+          "tag": "v2.5.1",
           "x-checker-data": {
             "type": "git",
             "tag-pattern": "^v([\\d.]+)$"

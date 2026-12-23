@@ -83,7 +83,7 @@ async fn props(conn: &zbus::Connection, bus: &str) -> zbus::Result<HashMap<Strin
     Ok(reply.body().deserialize()?)
 }
 
-pub async fn read(chosen: Option<String>) -> Option<Media> {
+pub async fn read(chosen: Option<String>, art_wanted: bool) -> Option<Media> {
     let conn = crate::bus::session().await.ok()?;
     let names = zbus::fdo::DBusProxy::new(&conn).await.ok()?.list_names().await.ok()?;
     let mut found: Vec<(Media, String)> = Vec::new();
@@ -144,13 +144,51 @@ pub async fn read(chosen: Option<String>) -> Option<Media> {
     // Only the shown player's cover is fetched.
     let (mut media, url) = found.swap_remove(index);
     media.players = players;
-    media.art = art(&url).await;
+    media.art = if art_wanted { art(&url).await } else { None };
     Some(media)
 }
 
-/// The cover, read anew each time: players that rewrite one file for every
-/// track show the right one.
+const COVER_SIZE: u32 = 96;
+
+/// The cover, cached by `(url, file_len, file_mtime_nanos)` and downscaled
+/// off-thread to 96×96 RGBA so a 44×44 cover never keeps a multi-MB bitmap.
 async fn art(url: &str) -> Option<image::Handle> {
+    use std::sync::{LazyLock, Mutex};
+    type ArtKey = (String, Option<(u64, u128)>);
+    static CACHE: LazyLock<Mutex<Option<(ArtKey, image::Handle)>>> =
+        LazyLock::new(|| Mutex::new(None));
+
+    let stamp = if let Some(path) = url.strip_prefix("file://") {
+        let p = percent_decoded(path);
+        if !crate::host::in_flatpak() {
+            let meta = tokio::fs::metadata(&p).await.ok()?;
+            if !meta.is_file() {
+                return None;
+            }
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_nanos());
+            Some((meta.len(), mtime))
+        } else {
+            None
+        }
+    } else if url.starts_with("https://") {
+        Some((0, 0))
+    } else {
+        return None;
+    };
+
+    if let Some(st) = stamp {
+        let key = (url.to_string(), Some(st));
+        if let Some((cached_key, handle)) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+            && *cached_key == key
+        {
+            return Some(handle.clone());
+        }
+    }
+
     let bytes = if let Some(path) = url.strip_prefix("file://") {
         let read = read_cover(percent_decoded(path));
         tokio::time::timeout(std::time::Duration::from_secs(3), read).await.ok()??
@@ -159,7 +197,20 @@ async fn art(url: &str) -> Option<image::Handle> {
     } else {
         return None;
     };
-    Some(image::Handle::from_bytes(bytes))
+
+    let handle = tokio::task::spawn_blocking(move || {
+        let img = ::image::load_from_memory(&bytes).ok()?;
+        let small = img.thumbnail(COVER_SIZE, COVER_SIZE).into_rgba8();
+        let (w, h) = small.dimensions();
+        Some(image::Handle::from_rgba(w, h, small.into_raw()))
+    })
+    .await
+    .ok()??;
+
+    if let Some(st) = stamp {
+        *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some(((url.to_string(), Some(st)), handle.clone()));
+    }
+    Some(handle)
 }
 
 /// A local cover: a regular file of at most MAX_COVER bytes, not whatever a

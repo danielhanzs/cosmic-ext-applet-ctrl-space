@@ -313,44 +313,37 @@ pub fn is_allowed_in_home(canon_path: &Path, canon_home: &Path) -> bool {
 }
 
 fn is_blocked_extension(name: &str) -> bool {
-    let ext = Path::new(name)
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase());
-    matches!(
-        ext.as_deref(),
-        Some(
-            "part"
-                | "crdownload"
-                | "tmp"
-                | "opdownload"
-                | "download"
-                | "desktop"
-                | "appimage"
-                | "sh"
-                | "run"
-                | "bin"
-                | "exe"
-                | "msi"
-        )
-    )
+    let Some(ext) = Path::new(name).extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    const BLOCKED: &[&str] = &[
+        "part", "crdownload", "tmp", "opdownload", "download", "desktop",
+        "appimage", "sh", "run", "bin", "exe", "msi",
+    ];
+    BLOCKED.iter().any(|b| ext.eq_ignore_ascii_case(b))
 }
 
 /// Maps a filename to a lightweight Freedesktop symbolic icon name.
 pub fn icon_for_name(name: &str) -> &'static str {
-    let ext = Path::new(name)
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase());
-    match ext.as_deref() {
-        Some("png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" | "avif" | "bmp" | "heic" | "ico") => "image-x-generic-symbolic",
-        Some("pdf" | "djvu" | "epub") => "x-office-document-symbolic",
-        Some("xls" | "xlsx" | "ods" | "csv" | "tsv") => "x-office-spreadsheet-symbolic",
-        Some("ppt" | "pptx" | "odp") => "x-office-presentation-symbolic",
-        Some("mp3" | "flac" | "ogg" | "wav" | "m4a" | "opus" | "aac") => "audio-x-generic-symbolic",
-        Some("mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v") => "video-x-generic-symbolic",
-        Some("zip" | "tar" | "gz" | "xz" | "zst" | "7z" | "rar" | "bz2" | "tgz") => "package-x-generic-symbolic",
-        _ => "text-x-generic-symbolic",
+    let Some(ext) = Path::new(name).extension().and_then(|e| e.to_str()) else {
+        return "text-x-generic-symbolic";
+    };
+    if ["png", "jpg", "jpeg", "webp", "gif", "svg", "avif", "bmp", "heic", "ico"].iter().any(|e| ext.eq_ignore_ascii_case(e)) {
+        "image-x-generic-symbolic"
+    } else if ["pdf", "djvu", "epub"].iter().any(|e| ext.eq_ignore_ascii_case(e)) {
+        "x-office-document-symbolic"
+    } else if ["xls", "xlsx", "ods", "csv", "tsv"].iter().any(|e| ext.eq_ignore_ascii_case(e)) {
+        "x-office-spreadsheet-symbolic"
+    } else if ["ppt", "pptx", "odp"].iter().any(|e| ext.eq_ignore_ascii_case(e)) {
+        "x-office-presentation-symbolic"
+    } else if ["mp3", "flac", "ogg", "wav", "m4a", "opus", "aac"].iter().any(|e| ext.eq_ignore_ascii_case(e)) {
+        "audio-x-generic-symbolic"
+    } else if ["mp4", "mkv", "webm", "mov", "avi", "m4v"].iter().any(|e| ext.eq_ignore_ascii_case(e)) {
+        "video-x-generic-symbolic"
+    } else if ["zip", "tar", "gz", "xz", "zst", "7z", "rar", "bz2", "tgz"].iter().any(|e| ext.eq_ignore_ascii_case(e)) {
+        "package-x-generic-symbolic"
+    } else {
+        "text-x-generic-symbolic"
     }
 }
 
@@ -423,9 +416,29 @@ pub fn scan_native(prefs: &RecentFilesPrefs, home: &Path) -> ScanReport {
 
     if prefs.recently_used {
         let xbel_path = canon_home.join(".local/share/recently-used.xbel");
-        match read_bounded(&xbel_path, MAX_XBEL_BYTES) {
-            Ok(xml) => {
+        let xbel_stamp = fs::metadata(&xbel_path).ok().map(|m| {
+            let mtime = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+            (m.len(), mtime)
+        });
+        static XBEL_CACHE: std::sync::LazyLock<std::sync::Mutex<Option<((u64, u128), Vec<(PathBuf, i64)>)>>> =
+            std::sync::LazyLock::new(|| std::sync::Mutex::new(None));
+        let cached = xbel_stamp.and_then(|st| {
+            let guard = XBEL_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+            guard.as_ref().filter(|(k, _)| *k == st).map(|(_, v)| v.clone())
+        });
+        let parsed_res = if let Some(parsed) = cached {
+            Ok(parsed)
+        } else {
+            read_bounded(&xbel_path, MAX_XBEL_BYTES).map(|xml| {
                 let parsed = parse_xbel(&xml);
+                if let Some(st) = xbel_stamp {
+                    *XBEL_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((st, parsed.clone()));
+                }
+                parsed
+            })
+        };
+        match parsed_res {
+            Ok(parsed) => {
                 report.xbel_count = parsed.len();
                 report.sources_checked.push("recently-used.xbel".into());
                 let mut kept = 0usize;
@@ -505,6 +518,18 @@ pub fn scan_native(prefs: &RecentFilesPrefs, home: &Path) -> ScanReport {
         };
         report.sources_checked.push(folder_label(&canon_dir.join("x"), &canon_home));
         for entry in entries.take(MAX_ENTRIES_PER_DIR).flatten() {
+            // Cheap filters before hitting symlink_metadata/canonicalize.
+            if let Ok(ft) = entry.file_type()
+                && (ft.is_symlink() || !ft.is_file())
+            {
+                continue;
+            }
+            let fname = entry.file_name();
+            if let Some(name) = fname.to_str()
+                && (name.starts_with('.') || is_blocked_extension(name))
+            {
+                continue;
+            }
             let path = entry.path();
             let Ok(meta) = fs::symlink_metadata(&path) else { continue };
             if meta.file_type().is_symlink() || !meta.is_file() {

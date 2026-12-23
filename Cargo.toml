@@ -1,6 +1,6 @@
 [package]
 name = "cosmic-ext-applet-ctrl-space"
-version = "2.5.0"
+version = "2.5.1"
 edition = "2024"
 license = "GPL-3.0-only"
 description = "Ctrl Space: a control panel applet for the COSMIC™ desktop — quick toggles, sliders, calendar and media in one popup"
@@ -30,7 +30,7 @@ libcosmic = { git = "https://github.com/pop-os/libcosmic", default-features = fa
     "winit",
     "wgpu",
 ] }
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "fs", "io-util", "process", "net"] }
 tracing = "0.1"
 url = "2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -44,6 +44,8 @@ unic-langid = "0.9"
 opt-level = 3
 panic = "abort"
 lto = "thin"
+codegen-units = 1
+strip = "symbols"
 
 # The tests draw every view in software (src/headless.rs): unoptimized, a
 # picture takes a third of a second, and there are hundreds.

@@ -112,7 +112,7 @@ pub fn run() {
         );
         line(
             "Media (MPRIS)",
-            Ok(crate::media::read(None).await.map_or("nothing playing".into(), |m| format!("{} — {}", m.artist, m.title))),
+            Ok(crate::media::read(None, false).await.map_or("nothing playing".into(), |m| format!("{} — {}", m.artist, m.title))),
         );
         line(
             "Game Mode",

@@ -181,11 +181,33 @@ fn firing(scenes: &[Scene], hit: impl Fn(&Trigger) -> bool) -> Vec<u32> {
     scenes.iter().filter(|s| s.triggers.iter().any(&hit)).map(|s| s.id).collect()
 }
 
-/// The names of what's running, as `ps` gives them (cut at 15 letters,
-/// see `Watch::apps`). None: it couldn't be asked this time.
+/// The names of what's running (cut at 15 letters, see `Watch::apps`).
+/// Reads `/proc/<pid>/comm` directly outside Flatpak instead of spawning `ps`.
+/// None: it couldn't be asked this time.
 pub async fn running() -> Option<Vec<String>> {
-    let read = crate::host::output("ps", &["-eo", "comm="], 3).await.ok()?;
-    Some(read.lines().map(|line| line.trim().to_string()).collect())
+    if crate::host::in_flatpak() {
+        let read = crate::host::output("ps", &["-eo", "comm="], 3).await.ok()?;
+        return Some(read.lines().map(|line| line.trim().to_string()).collect());
+    }
+    tokio::task::spawn_blocking(|| {
+        let entries = std::fs::read_dir("/proc").ok()?;
+        let mut names = Vec::new();
+        for entry in entries.flatten() {
+            let fname = entry.file_name();
+            if !fname.as_encoded_bytes().iter().all(u8::is_ascii_digit) {
+                continue;
+            }
+            if let Ok(comm) = std::fs::read_to_string(entry.path().join("comm")) {
+                let name = comm.trim();
+                if !name.is_empty() {
+                    names.push(name.to_string());
+                }
+            }
+        }
+        Some(names)
+    })
+    .await
+    .ok()?
 }
 
 /// The scenes `trigger` switches on.

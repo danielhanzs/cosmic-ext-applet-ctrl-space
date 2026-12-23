@@ -886,7 +886,21 @@ pub fn changes() -> Subscription<Source> {
                 };
                 let Ok(rule) = rule.build() else { continue };
                 match MessageStream::for_match_rule(rule, conn, std::num::NonZero::new(64)).await {
-                    Ok(s) => streams.push(s.map(move |_| source).boxed()),
+                    Ok(s) => streams.push(
+                        s.filter_map(move |msg| {
+                            let ok = msg.ok().is_some_and(|m| {
+                                if source == Source::Network
+                                    && let Some(p) = m.header().path()
+                                    && p.as_str().starts_with("/org/freedesktop/NetworkManager/AccessPoint/")
+                                {
+                                    return false;
+                                }
+                                true
+                            });
+                            async move { ok.then_some(source) }
+                        })
+                        .boxed(),
+                    ),
                     Err(err) => tracing::warn!("cannot watch {path}: {err}"),
                 }
             }
@@ -1144,11 +1158,28 @@ pub async fn user() -> Option<User> {
     // The picture, read on the host (it's under /var/lib), a few MB at most.
     let picture = match get("IconFile").await.filter(|f| f.starts_with('/')) {
         Some(file) => {
-            let script = "test -f \"$1\" && head -c 4000000 -- \"$1\"";
-            let read = crate::host::command("sh").args(["-c", script, "sh", &file]).kill_on_drop(true).output();
-            let out = tokio::time::timeout(std::time::Duration::from_secs(5), read).await.ok().and_then(Result::ok);
-            match out.filter(|o| o.status.success() && !o.stdout.is_empty()) {
-                Some(o) => tokio::task::spawn_blocking(move || circular_avatar(&o.stdout)).await.ok().flatten(),
+            let bytes = if crate::host::in_flatpak() {
+                let script = "test -f \"$1\" && head -c 4000000 -- \"$1\"";
+                let read = crate::host::command("sh").args(["-c", script, "sh", &file]).kill_on_drop(true).output();
+                tokio::time::timeout(std::time::Duration::from_secs(5), read)
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .filter(|o| o.status.success() && !o.stdout.is_empty())
+                    .map(|o| o.stdout)
+            } else {
+                use tokio::io::AsyncReadExt;
+                match tokio::fs::File::open(&file).await {
+                    Ok(f) => {
+                        let mut buf = Vec::new();
+                        (f.take(4_000_000).read_to_end(&mut buf).await.is_ok() && !buf.is_empty())
+                            .then_some(buf)
+                    }
+                    Err(_) => None,
+                }
+            };
+            match bytes {
+                Some(data) => tokio::task::spawn_blocking(move || circular_avatar(&data)).await.ok().flatten(),
                 None => None,
             }
         }

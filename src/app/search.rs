@@ -82,7 +82,7 @@ impl App {
     pub(super) fn search_snapshot(&self) -> SearchSnapshot<'_> {
         let fq = fold(&self.query);
         let words: Vec<&str> = fq.split_whitespace().collect();
-        let quick = self.quick_action();
+        let quick = self.quick_action_folded(&fq);
         let sum = if quick.is_none() { self.sum() } else { None };
         let tiles = self.tile_matches_folded(&fq);
         let windows = self.window_hits_words(&words);
@@ -138,8 +138,9 @@ impl App {
         self.open_windows
             .iter()
             .filter(|w| {
-                let hay = format!("{} {}", fold(&w.title), fold(&w.app_id));
-                words_match_pre_folded(words, &hay)
+                let title = fold(&w.title);
+                let app_id = fold(&w.app_id);
+                words.iter().all(|word| title.contains(word) || app_id.contains(word))
             })
             // ponytail: the first six; the Windows card has them all.
             .take(6)
@@ -157,11 +158,27 @@ impl App {
         if words.is_empty() {
             return Vec::new();
         }
-        let mut ranked: Vec<_> = self.installed_apps.iter().filter_map(|app| Some((app_rank(words, app)?, app))).collect();
-        // Stable: among equals, the order they were listed in.
-        ranked.sort_by_key(|(rank, _)| *rank);
-        // ponytail: the best eight; more words narrow it.
-        ranked.into_iter().take(8).map(|(_, app)| app).collect()
+        // Bucket by rank (0/1/2) instead of sorting every app just to take 8.
+        let mut r0 = Vec::new();
+        let mut r1 = Vec::new();
+        let mut r2 = Vec::new();
+        for app in &self.installed_apps {
+            match app_rank(words, app) {
+                Some(0) => {
+                    r0.push(app);
+                    if r0.len() >= 8 {
+                        return r0;
+                    }
+                }
+                Some(1) if r0.len() + r1.len() < 8 => r1.push(app),
+                Some(2) if r0.len() + r1.len() + r2.len() < 8 => r2.push(app),
+                _ => {}
+            }
+        }
+        r0.extend(r1);
+        r0.extend(r2);
+        r0.truncate(8);
+        r0
     }
 
     /// Installed desktop applications matching the query (prefix matches ranked first).
@@ -236,12 +253,16 @@ impl App {
     /// "timer 10 tea", "alarm 7:30 wake", "todo Buy milk", "note Remember X",
     /// "ssh host", "docker restart web", "habit Read".
     fn quick_action(&self) -> Option<(String, &'static str, &'static str, Message)> {
+        let fq = fold(self.query.trim());
+        self.quick_action_folded(&fq)
+    }
+
+    fn quick_action_folded(&self, fq: &str) -> Option<(String, &'static str, &'static str, Message)> {
         let trimmed = self.query.trim();
         if !self.prefs.sections.contains(&Section::RecentFiles) && !self.prefs.is_pinned(Section::RecentFiles) {
-            let fq = fold(trimmed);
             let section_fq = fold(T.section_recent_files);
             if matches!(
-                fq.as_str(),
+                fq,
                 "recent" | "recent files" | "downloads" | "screenshots" | "legutobbi" | "letoltesek"
             ) || (!section_fq.is_empty() && fq == section_fq)
             {

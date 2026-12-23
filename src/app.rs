@@ -146,15 +146,11 @@ const SCAN: Duration = Duration::from_secs(5);
 /// costing nothing. Drawn in software (the panel's applets can't reach the
 /// graphics card), each frame costs CPU time.
 const MOTION: Duration = Duration::from_secs(8);
-/// What comes in or folds: faster than the screen, so each of its frames
-/// (the compositor's frame callbacks pace the drawing) has a new picture.
-/// At 16 ms a 100 to 165 Hz panel showed each for one refresh, then two,
-/// and the cards juddered in.
-const FAST: Duration = Duration::from_millis(8);
-/// What drifts, the weather and the equalizer: 60 fps, in software too. All
-/// the cards' drift costs about 300 ms of a core a second while it runs
-/// (156 at 22 fps), which `MOTION` keeps to its first seconds.
-const SLOW: Duration = Duration::from_millis(16);
+/// What comes in or folds: 60 fps cap in software rendering.
+const FAST: Duration = Duration::from_millis(16);
+/// What drifts, the weather and the equalizer: ~30 fps in software rendering,
+/// cutting ambient CPU roughly in half while remaining smooth.
+const SLOW: Duration = Duration::from_millis(33);
 /// How long what comes in with the popup takes, with some to spare.
 const INTRO: Duration = Duration::from_millis(1100);
 /// How long a card takes to come into its place as the popup opens, seconds.
@@ -1050,6 +1046,7 @@ pub enum Message {
     Profiles(Option<Profiles>),
     Brightness(Option<f32>),
     Audio(Audio),
+    AudioPanel(f32, bool, f32, bool, Vec<String>),
     Media(Option<Media>),
     /// Show this player (a bus name) of several.
     MediaPlayer(String),
@@ -1420,9 +1417,10 @@ impl App {
             }),
             Source::Media => {
                 let chosen = self.chosen_player.clone();
+                let art_wanted = self.popup.is_some() || self.prefs.is_pinned(Section::Island);
                 run(async move {
                     wait().await;
-                    Message::Media(media::read(chosen).await)
+                    Message::Media(media::read(chosen, art_wanted).await)
                 })
             }
         }
@@ -2155,14 +2153,23 @@ impl App {
     /// nothing of the user's is asked: what comes back is made up anyway.
     fn read_slow(&mut self, shows: impl Fn(Section) -> bool) -> Vec<app::Task<Message>> {
         self.slow_at = Some(Instant::now());
-        let read = [
-            (Section::Tailscale, self.read_tailscale()),
-            (Section::Git, self.read_git()),
-            (Section::Uptime, self.read_uptime()),
-            (Section::Backups, self.read_backups()),
-            (Section::HomeAssistant, self.read_ha(None)),
-        ];
-        read.into_iter().filter(|(section, _)| shows(*section)).map(|(_, task)| task).collect()
+        let mut tasks = Vec::new();
+        if shows(Section::Tailscale) {
+            tasks.push(self.read_tailscale());
+        }
+        if shows(Section::Git) {
+            tasks.push(self.read_git());
+        }
+        if shows(Section::Uptime) {
+            tasks.push(self.read_uptime());
+        }
+        if shows(Section::Backups) {
+            tasks.push(self.read_backups());
+        }
+        if shows(Section::HomeAssistant) {
+            tasks.push(self.read_ha(None));
+        }
+        tasks
     }
 
     fn read_tailscale(&self) -> app::Task<Message> {
@@ -2201,7 +2208,9 @@ impl App {
         self.recent_file_thumbs.retain(|path, (ts, _)| {
             self.recent_files.iter().any(|f| f.path == *path && f.timestamp == *ts)
         });
-        if self.prefs.recent_files.view != crate::recent_files::RecentFilesView::Grid {
+        if !self.prefs.recent_files_open
+            || self.prefs.recent_files.view != crate::recent_files::RecentFilesView::Grid
+        {
             return Task::none();
         }
         if private() {
@@ -2317,13 +2326,21 @@ impl App {
         if solo.is_none() && self.slow_at.is_none_or(|at| at.elapsed() >= Duration::from_secs(60)) {
             tasks.extend(self.read_slow(shows));
         }
+        if shows(Section::Controls)
+            || shows(Section::Audio)
+            || matches!(solo, Some(Solo::Page(Page::Sound)))
+        {
+            tasks.push(run(async { Message::Audio(audio::read().await) }));
+        }
         if shows(Section::Clipboard) {
             tasks.push(self.read_clipboard_thumbs());
         }
         if shows(Section::Windows) {
             self.capture_windows(false);
         }
-        if shows(Section::RecentFiles) {
+        if shows(Section::RecentFiles)
+            && self.recent_files_at.is_none_or(|at| at.elapsed() >= Duration::from_secs(30))
+        {
             tasks.push(self.read_recent_files());
         }
         // Not in a preview: its search finds none of the user's apps. Again
@@ -2416,18 +2433,18 @@ impl App {
         // the way out. `open` starts the next one afresh.
         let Some(id) = self.popup.take() else { return menu };
         self.closing = Some((id, Instant::now()));
+        if !self.prefs.is_pinned(Section::Windows) {
+            self.window_thumbs.clear();
+        }
+        if !self.prefs.is_pinned(Section::RecentFiles) {
+            self.recent_file_thumbs.clear();
+        }
+        if !self.prefs.is_pinned(Section::Clipboard) {
+            self.clipboard_thumbs.clear();
+        }
         if !self.mode.has_panel() {
             use cosmic::iced::platform_specific::shell::commands::layer_surface::destroy_layer_surface;
             self.applet_popup_open = false;
-            if !self.prefs.is_pinned(Section::Windows) {
-                self.window_thumbs.clear();
-            }
-            if !self.prefs.is_pinned(Section::RecentFiles) {
-                self.recent_file_thumbs.clear();
-            }
-            if !self.prefs.is_pinned(Section::Clipboard) {
-                self.clipboard_thumbs.clear();
-            }
             if self.grid_overlay.is_none() && self.prefs.desktop_stacks.is_empty() {
                 self.widgets_idle_since = Some(Instant::now());
             }
@@ -2502,7 +2519,7 @@ impl App {
 
     fn header(&self) -> Element<'_, Message> {
         let action = |name: &'static str, message: Message| {
-            button::icon(icon::from_name(name)).class(style::card_button()).padding(8).on_press(message)
+            button::icon(icons::named(name)).class(style::card_button()).padding(8).on_press(message)
         };
         let open = |which: HeaderMenu| self.header_menu.is_some_and(|(menu, _)| menu == which);
         let toggle = |which: HeaderMenu| Message::HeaderMenu((!open(which)).then_some(which));
@@ -2534,7 +2551,7 @@ impl App {
             let chip = widget::Row::new()
                 .spacing(2)
                 .align_y(Alignment::Center)
-                .push(icon::from_name(p.icon).size(14))
+                .push(icon::icon(icons::named(p.icon)).size(14))
                 .push(text::caption(format!("{:.0}%", p.percent)));
             charge = charge.push(widget::tooltip(chip, text::caption(p.name.clone()), widget::tooltip::Position::Bottom));
         }
@@ -2551,7 +2568,7 @@ impl App {
             Some(user) => {
                 let picture: Element<'_, Message> = match &user.picture {
                     Some(picture) => widget::image(picture.clone()).width(36).height(36).into(),
-                    None => icon::from_name("avatar-default-symbolic").size(32).into(),
+                    None => icon::icon(icons::named("avatar-default-symbolic")).size(32).into(),
                 };
                 let mut lines = widget::Column::new()
                     .push(text::caption(format!("{greeting}{}", i18n::T.greeting_comma)))
@@ -2579,7 +2596,7 @@ impl App {
             let badge = widget::Row::new()
                 .spacing(4)
                 .align_y(Alignment::Center)
-                .push(icon::from_name("software-update-available-symbolic").size(16))
+                .push(icon::icon(icons::named("software-update-available-symbolic")).size(16))
                 .push(text::caption(self.updates.to_string()));
             let store = crate::platform::commands::resolve(crate::platform::commands::Action::AppStore).is_some();
             row = row.push(widget::tooltip(
@@ -2601,7 +2618,7 @@ impl App {
                 widget::tooltip::Position::Bottom,
             ));
         }
-        let power = button::icon(icon::from_name("system-shutdown-symbolic"))
+        let power = button::icon(icons::named("system-shutdown-symbolic"))
             .class(if open(HeaderMenu::Power) { style::picked() } else { style::card_button() })
             .padding(8)
             .on_press(toggle(HeaderMenu::Power));
@@ -2677,7 +2694,7 @@ impl App {
                 .push(slider)
                 .push(percent(level));
             if let Some(page) = page {
-                row = row.push(button::icon(icon::from_name("go-next-symbolic")).class(style::card_button()).padding(6).on_press(Message::Page(page)));
+                row = row.push(button::icon(icons::named("go-next-symbolic")).class(style::card_button()).padding(6).on_press(Message::Page(page)));
             } else if has_arrow {
                 row = row.push(widget::space().width(Length::Fixed(28.0)));
             }
@@ -2787,7 +2804,7 @@ impl App {
                 .push(widget::container(label).width(Length::Fill).clip(true));
             if let Some(page) = view.page {
                 row = row.push(
-                    button::icon(icon::from_name("go-next-symbolic"))
+                    button::icon(icons::named("go-next-symbolic"))
                         .class(style::on_tile(lit))
                         .padding(2)
                         .on_press(Message::Page(page)),
@@ -3194,7 +3211,7 @@ impl App {
             .align_y(Alignment::Center)
             .push(text::body(line).width(Length::Fill))
             .push(button::standard(T.whats_new).on_press(Message::WhatsNew(true)))
-            .push(button::icon(icon::from_name("window-close-symbolic")).class(style::card_button()).padding(4).on_press(Message::WhatsNew(false)))
+            .push(button::icon(icons::named("window-close-symbolic")).class(style::card_button()).padding(4).on_press(Message::WhatsNew(false)))
             .into()
     }
 
@@ -3248,13 +3265,26 @@ impl App {
             PanelAnchor::Bottom => PanelAnchor::Top,
             PanelAnchor::Left | PanelAnchor::Right => return 0.0,
         };
+        static CACHE: std::sync::LazyLock<
+            std::sync::Mutex<Option<(Instant, String, PanelAnchor, f32)>>,
+        > = std::sync::LazyLock::new(|| std::sync::Mutex::new(None));
+        if let Some((at, ref out, anch, val)) = *CACHE.lock().unwrap_or_else(|e| e.into_inner())
+            && at.elapsed() < Duration::from_secs(30)
+            && out == &applet.output_name
+            && anch == far
+        {
+            return val;
+        }
         let panels = CosmicPanelContainerConfig::load().unwrap_or_else(|(_, partial)| partial);
-        panels
+        let sum: f32 = panels
             .configs_for_output(&applet.output_name)
             .into_iter()
             .filter(|p| p.anchor == far && !p.autohide_enabled())
             .map(|p| (2 * p.padding_override.unwrap_or(4) + p.size.get_applet_icon_size_with_padding(false) + p.get_effective_anchor_gap()) as f32)
-            .sum()
+            .sum();
+        *CACHE.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((Instant::now(), applet.output_name.clone(), far, sum));
+        sum
     }
 
     /// What the panel takes of the screen's height, and a little air.
@@ -3405,12 +3435,11 @@ impl App {
     /// image's file goes with its entry.
     fn clipboard_change(&mut self, change: impl FnOnce(&mut Vec<crate::clipboard::Entry>) -> bool) {
         self.clipboard_fresh();
-        let images = |list: &[crate::clipboard::Entry]| list.iter().filter_map(|e| e.image.clone()).collect::<Vec<_>>();
-        let had = images(&self.clipboard_history);
+        let had: Vec<String> = self.clipboard_history.iter().filter_map(|e| e.image.clone()).collect();
         if change(&mut self.clipboard_history) && !private() {
             self.clipboard_dirty = true;
-            let left = images(&self.clipboard_history);
-            for gone in had.iter().filter(|file| !left.contains(file)) {
+            let left: HashSet<&str> = self.clipboard_history.iter().filter_map(|e| e.image.as_deref()).collect();
+            for gone in had.iter().filter(|file| !left.contains(file.as_str())) {
                 self.clipboard_thumbs.remove(gone);
                 crate::clipboard::remove_image(gone);
             }
@@ -3696,13 +3725,14 @@ impl App {
 
     fn usage_wanted(&self) -> bool {
         let p = &self.prefs;
-        // A card only on the desktop: the widgets' to read; the applet's too
-        // while its meter is left on the panel.
-        p.sections.contains(&Section::Usage)
-            || (p.is_pinned(Section::Usage)
-                && (self.mode.hosts_widgets() || (p.usage_panel && !p.hidden_on_panel(Section::Usage))))
-            // Set to stand on the panel always: its card in use or not.
-            || (self.mode.has_panel() && p.panel_show(PanelItem::Usage) == PanelShow::Always)
+        let on_panel = (p.usage_panel && !p.hidden_on_panel(Section::Usage))
+            || (self.mode.has_panel() && p.panel_show(PanelItem::Usage) == PanelShow::Always);
+        // Only poll usage in the background when something needs it while closed
+        // (panel meter, alerts, pinned desktop card), or while the popup is open.
+        (self.popup.is_some() && p.sections.contains(&Section::Usage))
+            || (p.usage_alerts && p.sections.contains(&Section::Usage))
+            || (p.is_pinned(Section::Usage) && (self.mode.hosts_widgets() || on_panel))
+            || on_panel
     }
 
     /// Changes a setting and keeps it (saved on a background thread so card
@@ -3831,26 +3861,24 @@ impl App {
                 }
                 _ => false,
             };
-        // The equalizer, while the music plays, at the drift's rate.
+        // The equalizer, while the music plays (60 fps in Full, 30 fps in Calm).
         let music = shown
             && animate
-            && !self.prefs.calm
             && self.page == Page::Main
             && self.in_popup(Section::Island)
             && self.media.as_ref().is_some_and(|m| m.playing);
-        // The weather's sky and icons, as long as the popup's open: the
-        // user's choice, knowing it costs about a quarter of a core (280 ms
-        // a second against 56 standing still, software, in the panel).
+        // The weather's sky and icons, as long as the popup's open:
+        // Full animates all icons at 60 fps; Calm animates only the hero icon at ~30 fps.
         let weather = shown
             && animate
-            && !self.prefs.calm
             && self.page == Page::Main
             && self.in_popup(Section::Weather)
             && self.weather.is_some();
-        if fast {
+        let ambient = slow || music || weather;
+        if fast || (ambient && !self.prefs.calm) {
             Some(FAST)
         } else {
-            (slow || music || weather).then_some(SLOW)
+            ambient.then_some(SLOW)
         }
     }
 
@@ -3863,10 +3891,9 @@ impl App {
     }
 
     /// Uses 1 s ticks when live UI/timers need second precision, and 15 s
-    /// when idle in standalone/widgets mode to cut wakeups and CPU usage.
+    /// when idle to cut wakeups and CPU usage.
     fn tick_interval(&self) -> Duration {
-        let fast = self.mode.has_panel()
-            || self.popup.is_some()
+        let fast = self.popup.is_some()
             || !self.prefs.desktop_stacks.is_empty()
             || !self.timers.is_empty()
             || self.pomodoro.running()
@@ -4263,7 +4290,7 @@ impl App {
                 widget::Row::new()
                     .spacing(6)
                     .align_y(Alignment::Center)
-                    .push(icon::from_name("camera-video-symbolic").size(14))
+                    .push(icon::icon(icons::named("camera-video-symbolic")).size(14))
                     .push(text::caption(T.join)),
             )
             .class(style::picked())
@@ -4286,9 +4313,9 @@ impl App {
         let play = if self.pomodoro.running() { "media-playback-pause-symbolic" } else { "media-playback-start-symbolic" };
         widget::Row::new()
             .spacing(4)
-            .push(button::icon(icon::from_name(play)).class(style::card_button()).padding(6).on_press(Message::PomodoroToggle))
-            .push(button::icon(icon::from_name("media-skip-forward-symbolic")).class(style::card_button()).padding(6).on_press(Message::PomodoroSkip))
-            .push(button::icon(icon::from_name("view-refresh-symbolic")).class(style::card_button()).padding(6).on_press(Message::PomodoroReset))
+            .push(button::icon(icons::named(play)).class(style::card_button()).padding(6).on_press(Message::PomodoroToggle))
+            .push(button::icon(icons::named("media-skip-forward-symbolic")).class(style::card_button()).padding(6).on_press(Message::PomodoroSkip))
+            .push(button::icon(icons::named("view-refresh-symbolic")).class(style::card_button()).padding(6).on_press(Message::PomodoroReset))
             .into()
     }
 
@@ -5102,15 +5129,21 @@ impl cosmic::Application for App {
             }));
         }
         // Not at once: the session is still starting.
-        tasks.push(run(async {
-            tokio::time::sleep(Duration::from_secs(60)).await;
-            Message::CheckUpdates
-        }));
+        if !app.mode.hosts_widgets() || app.prefs.is_pinned(Section::Status) {
+            tasks.push(run(async {
+                tokio::time::sleep(Duration::from_secs(60)).await;
+                Message::CheckUpdates
+            }));
+        }
         app.apply_clock();
         app.find_zone();
         // The applet keeps the clipboard: its leftover pictures are its to clear.
-        if app.mode.owns_session() && !private() {
-            crate::clipboard::tidy(&app.clipboard_history);
+        if app.mode.owns_session() && !private() && !app.clipboard_history.is_empty() {
+            let history = app.clipboard_history.clone();
+            tasks.push(run(async move {
+                let _ = tokio::task::spawn_blocking(move || crate::clipboard::tidy(&history)).await;
+                Message::None
+            }));
         }
         if app.mode.hosts_widgets() {
             tasks.extend(app.read_shown());
@@ -5312,17 +5345,17 @@ impl cosmic::Application for App {
                     self.popup = None;
                     let close = self.close();
                     self.closing = Some((id, Instant::now()));
+                    if !self.prefs.is_pinned(Section::Windows) {
+                        self.window_thumbs.clear();
+                    }
+                    if !self.prefs.is_pinned(Section::RecentFiles) {
+                        self.recent_file_thumbs.clear();
+                    }
+                    if !self.prefs.is_pinned(Section::Clipboard) {
+                        self.clipboard_thumbs.clear();
+                    }
                     if !self.mode.has_panel() {
                         self.applet_popup_open = false;
-                        if !self.prefs.is_pinned(Section::Windows) {
-                            self.window_thumbs.clear();
-                        }
-                        if !self.prefs.is_pinned(Section::RecentFiles) {
-                            self.recent_file_thumbs.clear();
-                        }
-                        if !self.prefs.is_pinned(Section::Clipboard) {
-                            self.clipboard_thumbs.clear();
-                        }
                         if self.grid_overlay.is_none() && self.prefs.desktop_stacks.is_empty() {
                             self.widgets_idle_since = Some(Instant::now());
                         }
@@ -6419,7 +6452,15 @@ impl cosmic::Application for App {
                         .prefs
                         .custom
                         .iter()
-                        .filter(|c| !c.status.trim().is_empty() && (self.prefs.tiles.contains(&Tile::Custom(c.id)) || self.prefs.tile_show(Tile::Custom(c.id)) != PanelShow::Never))
+                        .filter(|c| {
+                            !c.status.trim().is_empty()
+                                && if self.popup.is_some() {
+                                    self.prefs.tiles.contains(&Tile::Custom(c.id))
+                                        || self.prefs.tile_show(Tile::Custom(c.id)) != PanelShow::Never
+                                } else {
+                                    self.prefs.tile_show(Tile::Custom(c.id)) != PanelShow::Never
+                                }
+                        })
                         .map(|c| (c.id, c.status.clone()))
                         .collect();
                     self.custom_asked = Some(Instant::now());
@@ -6522,9 +6563,15 @@ impl cosmic::Application for App {
                     self.audio_dirty = true;
                 } else {
                     self.audio_pending = true;
-                    return run(async {
+                    let full = self.popup.is_some() || self.output_wanted.is_some();
+                    return run(async move {
                         tokio::time::sleep(Duration::from_millis(150)).await;
-                        Message::Audio(audio::read().await)
+                        if full {
+                            Message::Audio(audio::read().await)
+                        } else {
+                            let (v, m, mv, mm, rec) = audio::read_panel().await;
+                            Message::AudioPanel(v, m, mv, mm, rec)
+                        }
                     });
                 }
             }
@@ -6636,6 +6683,19 @@ impl cosmic::Application for App {
                     self.brightness = level;
                 }
                 return self.settled(Source::Brightness);
+            }
+            Message::AudioPanel(v, m, mv, mm, recording) => {
+                self.audio_pending = false;
+                if !self.adjusting() {
+                    self.audio.volume = v;
+                    self.audio.mic_volume = mv;
+                }
+                self.audio.muted = m;
+                self.audio.mic_muted = mm;
+                self.audio.recording = recording;
+                if std::mem::take(&mut self.audio_dirty) {
+                    return self.update(Message::AudioChanged);
+                }
             }
             Message::Audio(audio) => {
                 self.audio_pending = false;
@@ -8000,15 +8060,12 @@ impl cosmic::Application for App {
                     use cosmic::iced::stream;
                     use futures::SinkExt;
                     stream::channel(2, async |mut out| {
-                        let mut last = ZonedDateTime::now().second();
                         loop {
-                            tokio::time::sleep(Duration::from_millis(200)).await;
-                            let cur = ZonedDateTime::now().second();
-                            if cur != last {
-                                last = cur;
-                                if out.send(Message::Frame).await.is_err() {
-                                    break;
-                                }
+                            let subsec_ms = jiff::Timestamp::now().subsec_nanosecond().max(0) as u64 / 1_000_000;
+                            let sleep_ms = 1000u64.saturating_sub(subsec_ms).max(10);
+                            tokio::time::sleep(Duration::from_millis(sleep_ms)).await;
+                            if out.send(Message::Frame).await.is_err() {
+                                break;
                             }
                         }
                     })
@@ -8158,9 +8215,14 @@ impl cosmic::Application for App {
         if !self.mode.hosts_widgets() || fullscreen_capable || self.prefs.is_pinned(Section::Status) {
             subs.push(iced::time::every(Duration::from_secs(3600)).map(|_| Message::CheckUpdates));
         }
-        // ponytail: polls /proc for cameras every 3 s; inotify on /dev/video* if that costs.
+        // Poll camera holders every 3 s while popup is open or a camera scene
+        // watches it; slow down to 10 s when idle in the panel.
         if self.mode.has_panel() || self.popup.is_some() || self.prefs.is_pinned(Section::Island) {
-            subs.push(iced::time::every(Duration::from_secs(3)).map(|_| Message::CheckCamera));
+            let has_cam_scene = self.prefs.scenes.iter().any(|s| {
+                s.triggers.iter().any(|t| matches!(t, crate::config::Trigger::CameraOn | crate::config::Trigger::CameraOff))
+            });
+            let cam_every = if self.popup.is_some() || has_cam_scene { 3 } else { 10 };
+            subs.push(iced::time::every(Duration::from_secs(cam_every)).map(|_| Message::CheckCamera));
         }
         if let Some(every) = self.frame_rate() {
             subs.push(iced::time::every(every).map(|_| Message::Frame));
@@ -8653,12 +8715,8 @@ impl cosmic::Application for App {
                 let t = if self.prefs.entrance == Entrance::None { 1.0 } else { (self.opened.elapsed().as_secs_f32() / SLIDE.as_secs_f32()).min(1.0) };
                 let away = (1.0 - t).powi(3) * (width + 40.0);
                 if layout == Layout::Side {
-                    container(body)
-                        .align_right(Length::Fill)
-                        .padding(iced::Padding { left: 20.0 + away, right: 20.0 - away.min(20.0), top: 0.0, bottom: 0.0 })
-                        .width(Length::Fill)
-                        .height(Length::Fill)
-                        .into()
+                    let panel = container(body).align_right(Length::Fill).padding([0, 20]).width(Length::Fill).height(Length::Fill);
+                    if away > 0.1 { moved(panel, Vector::new(away, 0.0)).into() } else { panel.into() }
                 } else {
                     // Padding only pushes right and down: to the left, moved where drawn.
                     let panel = container(body).align_left(Length::Fill).padding([0, 20]).width(Length::Fill).height(Length::Fill);

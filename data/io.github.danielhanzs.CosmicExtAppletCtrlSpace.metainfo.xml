@@ -138,6 +138,11 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.5.1" date="2026-12-23">
+      <description>
+        <p>60 fps Full motion with 3-level animations (Full/Calm/Off), cached icon lookups, lighter idle CPU and memory usage, smaller stripped binary, and dependency updates.</p>
+      </description>
+    </release>
     <release version="2.5.0" date="2026-12-22">
       <description>
         <p>Standalone Wayland support across KDE Plasma, Hyprland, Sway, niri, Wayfire, labwc, river, Xfce, LXQt and Budgie, multi-distro packages (.deb, .rpm, AUR, Nix, tarball, AppImage), system icon theme auto-detection, and 93% lower standalone idle CPU.</p>

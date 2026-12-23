@@ -16,9 +16,9 @@ impl App {
         let mut grid = widget::Column::new().spacing(2).push(
             widget::Row::new()
                 .align_y(Alignment::Center)
-                .push(button::icon(icon::from_name("go-previous-symbolic")).class(style::card_button()).on_press(Message::PrevMonth))
+                .push(button::icon(icons::named("go-previous-symbolic")).class(style::card_button()).on_press(Message::PrevMonth))
                 .push(widget::container(text::heading(title)).center_x(Length::Fill))
-                .push(button::icon(icon::from_name("go-next-symbolic")).class(style::card_button()).on_press(Message::NextMonth)),
+                .push(button::icon(icons::named("go-next-symbolic")).class(style::card_button()).on_press(Message::NextMonth)),
         );
         // Before each row, so set, its week of the year.
         let numbered = self.prefs.calendar_week_column;
@@ -162,7 +162,7 @@ impl App {
         let label = widget::Row::new()
             .spacing(12)
             .align_y(Alignment::Center)
-            .push(icon::from_name("x-office-calendar-symbolic").size(24))
+            .push(icon::icon(icons::named("x-office-calendar-symbolic")).size(24))
             .push(
                 widget::Column::new()
                     .push(self.calendar_title(today))
@@ -199,7 +199,7 @@ impl App {
             widget::Row::new()
                 .spacing(6)
                 .align_y(Alignment::Center)
-                .push(icon::from_name("starred-symbolic").size(12))
+                .push(icon::icon(icons::named("starred-symbolic")).size(12))
                 .push(container(text::caption(label).wrapping(iced::widget::text::Wrapping::None)).width(Length::Fill).clip(true))
                 .push(small_button("window-close-symbolic", T.unpin.to_string(), Message::Countdown(None)))
         });
@@ -292,11 +292,11 @@ impl App {
             any = true;
             let art: Element<'_, Message> = match &media.art {
                 Some(handle) => widget::image(handle.clone()).width(44).height(44).into(),
-                None => icon::from_name("audio-x-generic-symbolic").size(44).into(),
+                None => icon::icon(icons::named("audio-x-generic-symbolic")).size(44).into(),
             };
             let play = if media.playing { "media-playback-pause-symbolic" } else { "media-playback-start-symbolic" };
             let control = |name: &'static str, method: &'static str| {
-                button::icon(icon::from_name(name)).class(style::card_button()).padding(6).on_press(Message::MediaControl(method))
+                button::icon(icons::named(name)).class(style::card_button()).padding(6).on_press(Message::MediaControl(method))
             };
             // Where it plays, with more than one output: a click lists them
             // under the row, to switch.
@@ -304,7 +304,7 @@ impl App {
             let switching = (outputs.len() > 1).then(|| self.openness("island-outputs", self.island_outputs));
             let output = switching.map(|_| {
                 let kind = outputs.iter().find(|o| o.default).map_or("audio-speakers-symbolic", |o| o.icon());
-                let button = button::icon(icon::from_name(kind)).class(style::card_button()).padding(6).on_press(Message::IslandOutputs);
+                let button = button::icon(icons::named(kind)).class(style::card_button()).padding(6).on_press(Message::IslandOutputs);
                 widget::tooltip(button, text::caption(T.sound_output), widget::tooltip::Position::Top)
             });
             let mut player = widget::Column::new().spacing(8).push(
@@ -370,7 +370,7 @@ impl App {
                 widget::Row::new()
                     .spacing(8)
                     .align_y(Alignment::Center)
-                    .push(icon::from_name("x-office-calendar-symbolic").size(16))
+                    .push(icon::icon(icons::named("x-office-calendar-symbolic")).size(16))
                     .push(
                         container(text::body(format!("{when} {}", meeting.summary)).wrapping(iced::widget::text::Wrapping::None))
                             .width(Length::Fill)
@@ -493,7 +493,7 @@ impl App {
                 widget::Row::new()
                     .spacing(6)
                     .align_y(Alignment::Center)
-                    .push(icon::from_name(icon_name).size(14))
+                    .push(icon::icon(icons::any(icon_name)).size(14))
                     .push(text::caption(name)),
             )
             .class(style::segment(on == agenda))
@@ -572,16 +572,24 @@ impl App {
     }
 
     /// Seconds the cards have moved for since the popup opened, up to when
-    /// they stop (see `MOTION`); none when they don't move.
+    /// they stop (see `MOTION`). Full runs at 60 fps; Calm quantizes to
+    /// 24 fps steps so `sky::Kept` hits cache more often.
     pub(super) fn moving(&self) -> Option<f32> {
-        (self.prefs.animate && !self.prefs.calm).then(|| self.opened.elapsed().min(MOTION).as_secs_f32())
+        self.prefs.animate.then(|| {
+            let t = self.opened.elapsed().min(MOTION).as_secs_f32();
+            if self.prefs.calm { (t * 24.0).floor() / 24.0 } else { (t * 60.0).floor() / 60.0 }
+        })
     }
 
     /// The equalizer's and the weather's time: unlike the rest's ambient
     /// motion it keeps going past MOTION (the music while it plays, the
     /// weather while the popup's open), so neither stops mid-move.
+    /// Full runs at 60 fps; Calm quantizes to 24 fps steps.
     pub(super) fn beat(&self) -> Option<f32> {
-        (self.prefs.animate && !self.prefs.calm).then(|| self.opened.elapsed().as_secs_f32())
+        self.prefs.animate.then(|| {
+            let t = self.opened.elapsed().as_secs_f32();
+            if self.prefs.calm { (t * 24.0).floor() / 24.0 } else { (t * 60.0).floor() / 60.0 }
+        })
     }
 
     /// How far the forecast's bars have grown in since it came into view, 0 to 1.
@@ -589,12 +597,18 @@ impl App {
         if !self.prefs.animate {
             return 1.0;
         }
-        sky::ease(self.opened.max(self.weather_shown).elapsed().as_secs_f32(), 0.8)
+        let v = sky::ease(self.opened.max(self.weather_shown).elapsed().as_secs_f32(), 0.8);
+        (v * 40.0).round() / 40.0
     }
 
     /// How far the cards' bars have grown in since the popup opened, 0 to 1.
     pub(super) fn intro(&self) -> f32 {
-        if self.prefs.animate { sky::ease(self.opened.elapsed().as_secs_f32(), 0.8) } else { 1.0 }
+        if self.prefs.animate {
+            let v = sky::ease(self.opened.elapsed().as_secs_f32(), 0.8);
+            (v * 40.0).round() / 40.0
+        } else {
+            1.0
+        }
     }
 
     /// How open a card is, 0 to 1: on its way for a moment after it's
@@ -688,7 +702,7 @@ impl App {
             _ if since < 0.7 => sky::ease(since, 0.7) * std::f32::consts::TAU,
             _ => 0.0,
         };
-        button::custom(icon::icon(icon::from_name("view-refresh-symbolic").size(16).handle()).size(16).rotation(iced::Rotation::Floating(iced::Radians(turn))))
+        button::custom(icon::icon(icons::named("view-refresh-symbolic")).size(16).rotation(iced::Rotation::Floating(iced::Radians(turn))))
             .class(style::card_button())
             .padding(6)
             .on_press_maybe((!busy).then_some(message))
@@ -707,17 +721,20 @@ impl App {
         self.moving().map(|t| 0.5 + 0.5 * (t * 2.4).sin())
     }
 
-    /// A weather icon: drawn and moving (`phase` seconds apart from the
-    /// others), or the icon theme's.
-    fn weather_icon(&self, condition: weather::Condition, day: bool, size: f32, color: Option<Color>, phase: f32) -> Element<'static, Message> {
+    /// A weather icon: Full animates all icons at 60 fps; Calm animates only
+    /// the hero icon at ~30 fps (keeping hourly/daily/bar icons static cached);
+    /// Off keeps every icon static.
+    fn weather_icon(&self, condition: weather::Condition, day: bool, size: f32, color: Option<Color>, phase: f32, hero: bool, moon: f32) -> Element<'static, Message> {
         // A clear night's moon is drawn at tonight's phase, moving or not.
         let moonlit = !day && matches!(condition, weather::Condition::Clear | weather::Condition::PartlyCloudy);
-        match self.beat().or(moonlit.then_some(0.0)) {
-            Some(t) => iced::widget::canvas(sky::Kept(sky::Glyph { condition, day, t: t + phase, color, moon: crate::moon::phase(self.now.timestamp()) as f32 }))
+        let animated = self.prefs.animate && (!self.prefs.calm || hero);
+        let t = if animated { self.beat().or(moonlit.then_some(0.0)) } else { moonlit.then_some(0.0) };
+        match t {
+            Some(t) => iced::widget::canvas(sky::Kept(sky::Glyph { condition, day, t: t + phase, color, moon }))
                 .width(Length::Fixed(size))
                 .height(Length::Fixed(size))
                 .into(),
-            None => icon::from_name(condition.icon(day)).size(size as u16).into(),
+            None => icon::icon(icons::named(condition.icon(day))).size(size as u16).into(),
         }
     }
 
@@ -771,7 +788,7 @@ impl App {
             row = if reading && self.prefs.animate {
                 row.push(container(widget::progress_bar::indeterminate_circular().size(18.0)).center_x(Length::Fixed(24.0)))
             } else {
-                row.push(icon::from_name("weather-overcast-symbolic").size(20))
+                row.push(icon::icon(icons::named("weather-overcast-symbolic")).size(20))
             };
             row = row.push(
                 widget::Column::new()
@@ -781,7 +798,7 @@ impl App {
                     .width(Length::Fill),
             );
             if !reading {
-                row = row.push(button::icon(icon::from_name("view-refresh-symbolic")).class(style::card_button()).padding(4).on_press(again));
+                row = row.push(button::icon(icons::named("view-refresh-symbolic")).class(style::card_button()).padding(4).on_press(again));
             }
             let row = container(row).padding(12);
             // In a card the size of the one turned from, open or closed, so
@@ -814,11 +831,12 @@ impl App {
                 },
             });
         }
+        let moon = crate::moon::phase(self.now.timestamp()) as f32;
         let head = self.collapsible_head(
             widget::Row::new()
                 .spacing(12)
                 .align_y(Alignment::Center)
-                .push(self.weather_icon(w.condition, w.day, 40.0, None, 0.0))
+                .push(self.weather_icon(w.condition, w.day, 40.0, None, 0.0, true, moon))
                 .push(
                     widget::Column::new()
                         .push(
@@ -954,6 +972,7 @@ impl App {
         } else {
             Vec::new()
         };
+        let moon = crate::moon::phase(self.now.timestamp()) as f32;
         let mut row = widget::Row::new().spacing(4).padding([0, 0, 10, 0]);
         for (i, h) in hours.iter().enumerate() {
             let (label, condition, day, temperature) = if i == 0 {
@@ -963,7 +982,7 @@ impl App {
             };
             row = row.push(column(
                 label,
-                self.weather_icon(condition, day, 22.0, None, i as f32 * 0.4),
+                self.weather_icon(condition, day, 22.0, None, i as f32 * 0.4, false, moon),
                 self.degrees(temperature),
                 written(measure, figure(measure, std::slice::from_ref(h)), w),
                 i == 0,
@@ -1003,6 +1022,7 @@ impl App {
             .collect();
         let palette = self.prefs.weather_palette;
         let active = cosmic::theme::active();
+        let moon = crate::moon::phase(self.now.timestamp()) as f32;
         let last = visible.len().saturating_sub(1);
         let mut bar = widget::Row::new().height(Length::Fixed(28.0));
         for (i, &(condition, day, len, part)) in visible.iter().enumerate() {
@@ -1013,7 +1033,7 @@ impl App {
                 BarLabel::Name if width > name.chars().count() as f32 * 7.0 + 8.0 => {
                     text::caption(name).wrapping(iced::widget::text::Wrapping::None).into()
                 }
-                BarLabel::Icon if width >= 22.0 => self.weather_icon(condition, day, 18.0, Some(ink), i as f32 * 0.5),
+                BarLabel::Icon if width >= 22.0 => self.weather_icon(condition, day, 18.0, Some(ink), i as f32 * 0.5, false, moon),
                 _ => widget::space().into(),
             };
             let radius = match (i == 0, i == last) {
@@ -1064,7 +1084,7 @@ impl App {
             shadow: iced::Shadow {
                 color: Color { a: 0.5 + 0.4 * pulse, ..Color::from(theme.cosmic().accent_color()) },
                 offset: iced::Vector::ZERO,
-                blur_radius: 3.0 + 6.0 * pulse,
+                blur_radius: 6.0,
             },
             ..Default::default()
         }));
@@ -1134,7 +1154,7 @@ impl App {
                 .align_y(Alignment::Center)
                 .height(Length::Fixed(28.0))
                 .push(container(text::body(name).wrapping(iced::widget::text::Wrapping::None)).width(Length::Fixed(48.0)).clip(true))
-                .push(self.weather_icon(d.condition, true, 22.0, None, i as f32 * 0.6));
+                .push(self.weather_icon(d.condition, true, 22.0, None, i as f32 * 0.6, false, 0.0));
             if temperature {
                 let (from, to, fahrenheit) = (d.low, d.high, w.fahrenheit);
                 let fill = move |theme: &cosmic::Theme| style::temperatures(from, to, (low, high), fahrenheit, palette, theme);
@@ -1301,7 +1321,7 @@ impl App {
         if alone && !n.app.is_empty() {
             buttons = buttons.push(small_button("notification-disabled-symbolic", i18n::using("mute-app", &[n.app.clone()]), Message::NotificationMute(n.app.clone())));
         }
-        buttons = buttons.push(button::icon(icon::from_name("window-close-symbolic")).class(style::card_button()).padding(5).on_press(Message::NotificationDismiss(n.key)));
+        buttons = buttons.push(button::icon(icons::named("window-close-symbolic")).class(style::card_button()).padding(5).on_press(Message::NotificationDismiss(n.key)));
         let row_bg = button::custom(widget::space().width(Length::Fill).height(Length::Fill))
             .class(style::flat())
             .padding(0)
@@ -1332,7 +1352,7 @@ impl App {
                     widget::Row::new()
                         .spacing(8)
                         .align_y(Alignment::Center)
-                        .push(icon::from_name(icon_name).size(14))
+                        .push(icon::icon(icons::any(icon_name)).size(14))
                         .push(container(text::caption(current.to_string()).wrapping(iced::widget::text::Wrapping::None)).width(Length::Fill).clip(true))
                         .push(self.chevron(shown)),
                 )
@@ -1359,7 +1379,7 @@ impl App {
             widget::Row::new()
                 .spacing(8)
                 .align_y(Alignment::Center)
-                .push(button::icon(icon::from_name(icon)).class(style::card_button()).padding(6).on_press(mute))
+                .push(button::icon(icons::named(icon)).class(style::card_button()).padding(6).on_press(mute))
                 .push(wheeled(slider.into(), value, 0.0, max, 0.05, set))
                 .push(percent(value))
         };
@@ -1414,7 +1434,7 @@ impl App {
         };
         // The newest on the right, each second or two a bar.
         let grow = self.intro();
-        let history = iced::widget::canvas(sky::Kept(sky::Curve { values: self.cpu_history.iter().copied().collect(), grow }))
+        let history = iced::widget::canvas(sky::Kept(sky::Curve { values: self.cpu_history.iter().copied().collect::<std::sync::Arc<[f32]>>(), grow }))
             .width(Length::Fill)
             .height(Length::Fixed(32.0));
         let (used, total) = self.sample.map_or((0, 1), |s| s.memory);
@@ -1483,7 +1503,7 @@ impl App {
         // Against the busiest of the last minute, at least 10 kB/s: a
         // trickle stays low.
         let most = self.net_history.iter().copied().fold(10e3, f64::max);
-        let traffic = iced::widget::canvas(sky::Kept(sky::Curve { values: self.net_history.iter().map(|b| (b / most) as f32).collect(), grow }))
+        let traffic = iced::widget::canvas(sky::Kept(sky::Curve { values: self.net_history.iter().map(|b| (b / most) as f32).collect::<std::sync::Arc<[f32]>>(), grow }))
             .width(Length::Fill)
             .height(Length::Fixed(24.0));
         let mut meta = Vec::new();
@@ -1497,9 +1517,9 @@ impl App {
             widget::Row::new()
                 .spacing(6)
                 .align_y(Alignment::Center)
-                .push(icon::from_name("go-down-symbolic").size(16))
+                .push(icon::icon(icons::named("go-down-symbolic")).size(16))
                 .push(text::caption(system::rate(self.load.down)).width(Length::Fill))
-                .push(icon::from_name("go-up-symbolic").size(16))
+                .push(icon::icon(icons::named("go-up-symbolic")).size(16))
                 .push(text::caption(system::rate(self.load.up))),
             traffic.into(),
         ));
@@ -1512,7 +1532,7 @@ impl App {
                 widget::Row::new()
                     .spacing(4)
                     .align_y(Alignment::Center)
-                    .push(icon::from_name("system-run-symbolic").size(16))
+                    .push(icon::icon(icons::named("system-run-symbolic")).size(16))
                     .push(container(text::body(T.processes).font(cosmic::font::bold()).wrapping(iced::widget::text::Wrapping::None)).width(Length::Fill).clip(true))
                     .push(choice("CPU", !self.processes_by_memory, Message::ProcessesBy(false)))
                     .push(choice("RAM", self.processes_by_memory, Message::ProcessesBy(true))),
@@ -1557,7 +1577,7 @@ impl App {
                 .spacing(2)
                 .align_y(Alignment::Center)
                 .push(button::destructive(T.sure).on_press(message))
-                .push(button::icon(icon::from_name("window-close-symbolic")).class(style::card_button()).padding(4).on_press(Message::Confirm(None)))
+                .push(button::icon(icons::named("window-close-symbolic")).class(style::card_button()).padding(4).on_press(Message::Confirm(None)))
                 .into(),
             message => make_tip(message.map(|_| Message::Confirm(Some(key)))),
         }
@@ -1580,7 +1600,7 @@ impl App {
                 widget::Row::new()
                     .spacing(8)
                     .align_y(Alignment::Center)
-                    .push(icon::from_name("network-server-symbolic").size(18))
+                    .push(icon::icon(icons::named("network-server-symbolic")).size(18))
                     .push(text::heading("SSH")),
             )
             .push(
@@ -1593,7 +1613,7 @@ impl App {
                 widget::Row::new()
                     .spacing(8)
                     .align_y(Alignment::Center)
-                    .push(icon::from_name("utilities-terminal-symbolic").size(16))
+                    .push(icon::icon(icons::named("utilities-terminal-symbolic")).size(16))
                     .push(widget::Column::new().push(text::body(name.clone())).push(text::caption(target)).width(Length::Fill)),
             )
             .class(style::flat())
@@ -1625,7 +1645,7 @@ impl App {
             widget::Row::new()
                 .spacing(8)
                 .align_y(Alignment::Center)
-                .push(icon::from_name("network-transmit-receive-symbolic").size(18))
+                .push(icon::icon(icons::named("network-transmit-receive-symbolic")).size(18))
                 .push(text::heading(T.section_ports).width(Length::Fill))
                 .push(self.refresh_button("ports", false, Message::PortsRefresh)),
         );
@@ -1650,7 +1670,7 @@ impl App {
                         Element::from(widget::space().width(Length::Fixed(28.0)))
                     } else {
                         widget::tooltip(
-                            button::icon(icon::from_name("web-browser-symbolic"))
+                            button::icon(icons::named("web-browser-symbolic"))
                                 .class(style::card_button())
                                 .padding(4)
                                 .on_press(Message::OpenUrl(format!("http://localhost:{}", p.port))),
@@ -1671,7 +1691,7 @@ impl App {
             widget::Row::new()
                 .spacing(8)
                 .align_y(Alignment::Center)
-                .push(icon::from_name("computer-symbolic").size(18))
+                .push(icon::icon(icons::named("computer-symbolic")).size(18))
                 .push(text::heading(T.section_vms)),
         );
         let vms = self.vms.as_deref().unwrap_or_default();
@@ -1710,7 +1730,7 @@ impl App {
             widget::Row::new()
                 .spacing(8)
                 .align_y(Alignment::Center)
-                .push(icon::from_name("phone-symbolic").size(18))
+                .push(icon::icon(icons::named("phone-symbolic")).size(18))
                 .push(text::heading(T.section_phone)),
         );
         let devices = match &self.phone {
@@ -1734,7 +1754,7 @@ impl App {
                 widget::Row::new()
                     .spacing(6)
                     .align_y(Alignment::Center)
-                    .push(icon::from_name(if d.tablet { "tablet-symbolic" } else { "phone-symbolic" }).size(24))
+                    .push(icon::icon(icons::named(if d.tablet { "tablet-symbolic" } else { "phone-symbolic" })).size(24))
                     .push(about)
                     .push_maybe(d.ring.then(|| tip_button("audio-volume-high-symbolic", T.phone_ring, Some(Message::PhoneSend(id(), "findmyphone", "ring")))))
                     .push_maybe(d.ping.then(|| tip_button("mail-send-symbolic", T.phone_ping, Some(Message::PhoneSend(id(), "ping", "sendPing")))))
@@ -1754,7 +1774,7 @@ impl App {
                                 .width(Length::Fill)
                                 .clip(true),
                         )
-                        .push_maybe(n.dismissable.then(|| button::icon(icon::from_name("window-close-symbolic")).class(style::card_button()).padding(4).on_press(Message::PhoneDismiss(n.path.clone())))),
+                        .push_maybe(n.dismissable.then(|| button::icon(icons::named("window-close-symbolic")).class(style::card_button()).padding(4).on_press(Message::PhoneDismiss(n.path.clone())))),
                 );
             }
         }
@@ -1771,7 +1791,7 @@ impl App {
         let mut head = widget::Row::new()
             .spacing(8)
             .align_y(Alignment::Center)
-            .push(icon::from_name("checkbox-checked-symbolic").size(18))
+            .push(icon::icon(icons::named("checkbox-checked-symbolic")).size(18))
             .push(container(text::heading(T.section_tasks).wrapping(iced::widget::text::Wrapping::None)).width(Length::Fill).clip(true))
             .push(text::caption(if tasks.is_empty() { String::new() } else { tasks.len().to_string() }));
         // The order, a click to the next one: named on hover.
@@ -1928,7 +1948,7 @@ impl App {
                 widget::Row::new()
                     .spacing(4)
                     .align_y(Alignment::Center)
-                    .push(icon::from_name("system-run-symbolic").size(18))
+                    .push(icon::icon(icons::named("system-run-symbolic")).size(18))
                     .push(container(text::heading(T.section_services).wrapping(iced::widget::text::Wrapping::None)).padding([0, 4]).width(Length::Fill).clip(true))
                     .push(choice(T.section_system, !self.services_user, Message::ServicesScope(false)))
                     .push(choice(T.user, self.services_user, Message::ServicesScope(true)))
@@ -2000,7 +2020,7 @@ impl App {
             widget::Row::new()
                 .spacing(8)
                 .align_y(Alignment::Center)
-                .push(icon::from_name("application-x-executable-symbolic").size(18))
+                .push(icon::icon(icons::named("application-x-executable-symbolic")).size(18))
                 .push(text::heading("Docker").width(Length::Fill))
                 .push(self.refresh_button("docker", false, Message::DockerRefresh)),
         );
@@ -2023,7 +2043,7 @@ impl App {
                         .push(state_dot(stack.running() > 0, false, self.pulse()))
                         .push(text::body(name).width(Length::Fill))
                         .push(text::caption(format!("{}/{}", stack.running(), stack.containers.len())))
-                        .push(icon::from_name(if open { "go-up-symbolic" } else { "go-down-symbolic" }).size(16)),
+                        .push(icon::icon(icons::named(if open { "go-up-symbolic" } else { "go-down-symbolic" })).size(16)),
                 )
                 .class(style::flat())
                 .padding([6, 8])
@@ -2096,7 +2116,7 @@ impl App {
             let head_row = widget::Row::new()
                 .spacing(8)
                 .align_y(Alignment::Center)
-                .push(icon::from_name("network-vpn-symbolic").size(18))
+                .push(icon::icon(icons::named("network-vpn-symbolic")).size(18))
                 .push(container(text::heading("Tailscale").wrapping(iced::widget::text::Wrapping::None)).width(Length::Fill).clip(true))
                 .push(refresh);
             let none = container(text::caption(T.tailscale_unavailable)).padding([0, 12, 12, 12]);
@@ -2109,7 +2129,7 @@ impl App {
             widget::Row::new()
                 .spacing(8)
                 .align_y(Alignment::Center)
-                .push(icon::from_name("network-vpn-symbolic").size(18))
+                .push(icon::icon(icons::named("network-vpn-symbolic")).size(18))
                 .push(container(text::heading("Tailscale").wrapping(iced::widget::text::Wrapping::None)).width(Length::Fill).clip(true))
                 .push(self.chevron(shown))
                 .into(),
@@ -2132,7 +2152,7 @@ impl App {
             let detail = [peer.ip.as_str(), peer.os.as_str(), exit].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ");
             // A click copies its address (its name, without one).
             let copied = Some(if peer.ip.is_empty() { &peer.dns_name } else { &peer.ip }).filter(|value| !value.is_empty());
-            let sign = copied.map(|value| icon::from_name(flourish::copy_icon(self.copied.as_ref(), value)).size(14).into());
+            let sign = copied.map(|value| icon::icon(icons::named(flourish::copy_icon(self.copied.as_ref(), value))).size(14).into());
             let line = flat_row(Some(state_dot(peer.online, false, self.pulse())), peer.name.clone(), Some(detail), sign, copied.map(|value| Message::Copy(value.clone())));
             let mut row = widget::Row::new().spacing(2).align_y(Alignment::Center).push(line);
             let reachable = !peer.is_self && status.connected && peer.online && !peer.ip.is_empty();
@@ -2165,7 +2185,7 @@ impl App {
             widget::Row::new()
                 .spacing(8)
                 .align_y(Alignment::Center)
-                .push(icon::from_name("edit-paste-symbolic").size(18))
+                .push(icon::icon(icons::named("edit-paste-symbolic")).size(18))
                 .push(text::heading(T.section_clipboard))
                 .push(text::caption(if count > 0 { count.to_string() } else { String::new() }).width(Length::Fill))
                 .push(self.chevron(shown))
@@ -2192,7 +2212,7 @@ impl App {
         }
         while let Some(first) = entries.next() {
             if first.image.is_none() {
-                let sign = icon::from_name(flourish::copy_icon(self.copied.as_ref(), &first.text)).size(14);
+                let sign = icon::icon(icons::named(flourish::copy_icon(self.copied.as_ref(), &first.text))).size(14);
                 let copy = flat_row(Some(sign.into()), crate::clipboard::one_line(&first.text, 56), None, None, Some(Message::Copy(first.text.clone())));
                 list = list.push(widget::Row::new().spacing(2).align_y(Alignment::Center).push(copy).extend(actions(first)));
                 continue;
@@ -2209,12 +2229,12 @@ impl App {
                 let file = entry.image.as_deref().unwrap_or_default();
                 let thumb: Element<'_, Message> = match self.clipboard_thumbs.get(file).and_then(Option::as_ref) {
                     Some(handle) => iced::widget::image(handle.clone()).width(Length::Fill).height(Length::Fixed(86.0)).content_fit(iced::ContentFit::Contain).into(),
-                    None => container(icon::from_name("image-x-generic-symbolic").size(28)).center_x(Length::Fill).center_y(Length::Fixed(86.0)).into(),
+                    None => container(icon::icon(icons::named("image-x-generic-symbolic")).size(28)).center_x(Length::Fill).center_y(Length::Fixed(86.0)).into(),
                 };
                 let foot = widget::Row::new()
                     .spacing(4)
                     .align_y(Alignment::Center)
-                    .push(icon::from_name(flourish::copy_icon(self.copied.as_ref(), file)).size(12))
+                    .push(icon::icon(icons::named(flourish::copy_icon(self.copied.as_ref(), file))).size(12))
                     .push(container(text::caption(entry.size.map_or_else(|| entry.text.clone(), |(w, h)| format!("{w}×{h}"))).wrapping(iced::widget::text::Wrapping::None)).width(Length::Fill).clip(true))
                     .extend(actions(entry));
                 let copy = button::custom(container(thumb).width(Length::Fill).clip(true).class(style::thumb_frame()))
@@ -2274,7 +2294,7 @@ impl App {
     /// Server & endpoint uptime/ping monitor.
     pub(super) fn uptime_view(&self) -> Element<'_, Message> {
         let mut column = self.card_head(
-            icon::from_name("network-server-symbolic").handle(),
+            icons::named("network-server-symbolic"),
             T.section_uptime,
             Some(("uptime", Message::UptimeRefresh)),
         );
@@ -2430,7 +2450,7 @@ impl App {
     /// Local Home Assistant entities (lights, switches, scenes, sensors).
     pub(super) fn homeassistant_view(&self) -> Element<'_, Message> {
         let mut column = self.card_head(
-            icon::from_name("go-home-symbolic").handle(),
+            icons::named("go-home-symbolic"),
             T.section_homeassistant,
             Some(("ha", Message::HaRefresh)),
         );
@@ -2467,7 +2487,7 @@ impl App {
                 let streak = crate::habits::streak(habit, today);
                 let week = crate::habits::last_7_days(habit, today);
                 let dots = widget::Row::with_children(week.map(|day_done| state_dot(day_done, false, None))).spacing(3).align_y(Alignment::Center);
-                let check = icon::from_name(if done { "checkbox-checked-symbolic" } else { "checkbox-symbolic" }).size(16);
+                let check = icon::icon(icons::named(if done { "checkbox-checked-symbolic" } else { "checkbox-symbolic" })).size(16);
                 let days = (streak > 0).then(|| i18n::using("habits-streak", &[streak.to_string()]));
                 let line = flat_row(Some(check.into()), habit.name.clone(), days, Some(dots.into()), Some(Message::HabitToggle(habit.id)));
                 // Its days go with it: asked first.
@@ -2524,7 +2544,7 @@ impl App {
                     .on_press_maybe(caps.window_actions.then(|| Message::WindowActivate(win.id.clone())));
                 if caps.window_actions {
                     // The window is asked to close, as by its own button: an app with something unsaved asks back.
-                    let close = button::custom(icon::from_name("window-close-symbolic").size(12))
+                    let close = button::custom(icon::icon(icons::named("window-close-symbolic")).size(12))
                         .padding(5)
                         .class(theme::Button::Destructive)
                         .on_press(Message::WindowClose(win.id.clone()));
@@ -2614,7 +2634,7 @@ impl App {
                     .on_submit_maybe(start.clone().map(|m| move |_| m.clone()))
                     .width(Length::Fill),
             )
-            .push(button::icon(icon::from_name("media-playback-start-symbolic")).class(style::card_button()).padding(6).on_press_maybe(start));
+            .push(button::icon(icons::named("media-playback-start-symbolic")).class(style::card_button()).padding(6).on_press_maybe(start));
         column = column.push(presets).push(custom);
         let now = Instant::now();
         for (ends, length, name) in &self.timers {
@@ -2630,7 +2650,7 @@ impl App {
                             .clip(true)
                     }))
                     .push(widget::determinate_linear(1.0 - left.as_secs_f32() / length.as_secs_f32().max(1.0)).width(Length::Fill))
-                    .push(button::icon(icon::from_name("window-close-symbolic")).class(style::card_button()).padding(4).on_press(Message::StopTimer(*ends))),
+                    .push(button::icon(icons::named("window-close-symbolic")).class(style::card_button()).padding(4).on_press(Message::StopTimer(*ends))),
             );
         }
         column = column.push(widget::divider::horizontal::light());
@@ -2640,14 +2660,14 @@ impl App {
             widget::Row::new()
                 .spacing(8)
                 .align_y(Alignment::Center)
-                .push(icon::from_name("alarm-symbolic").size(18))
+                .push(icon::icon(icons::named("alarm-symbolic")).size(18))
                 .push(
                     widget::text_input(T.alarm_hint, self.alarm_input.as_str())
                         .on_input(Message::AlarmInput)
                         .on_submit_maybe(add.clone().map(|m| move |_| m.clone()))
                         .width(Length::Fill),
                 )
-                .push(button::icon(icon::from_name("list-add-symbolic")).class(style::card_button()).padding(6).on_press_maybe(add)),
+                .push(button::icon(icons::named("list-add-symbolic")).class(style::card_button()).padding(6).on_press_maybe(add)),
         );
         for a in &self.alarms {
             let (repeat_label, repeat_on) = if a.weekdays {
@@ -2659,11 +2679,11 @@ impl App {
                 widget::Row::new()
                     .spacing(8)
                     .align_y(Alignment::Center)
-                    .push(icon::from_name("alarm-symbolic").size(16))
+                    .push(icon::icon(icons::named("alarm-symbolic")).size(16))
                     .push(text::body(i18n::clock(a.time())))
                     .push(container(text::body(a.name.clone()).wrapping(iced::widget::text::Wrapping::None)).width(Length::Fill).clip(true))
                     .push(choice(repeat_label, repeat_on, Message::AlarmRepeat(a.id)))
-                    .push(button::icon(icon::from_name("window-close-symbolic")).class(style::card_button()).padding(4).on_press(Message::RemoveAlarm(a.id))),
+                    .push(button::icon(icons::named("window-close-symbolic")).class(style::card_button()).padding(4).on_press(Message::RemoveAlarm(a.id))),
             );
         }
         column.into()
@@ -2716,14 +2736,14 @@ impl App {
                         widget::Row::new()
                             .spacing(8)
                             .align_y(Alignment::Center)
-                            .push(icon::from_name(stream.icon.as_str()).size(16))
+                            .push(icon::icon(icons::any(stream.icon.as_str())).size(16))
                             .push(container(text::caption(stream.app.as_str()).wrapping(iced::widget::text::Wrapping::None)).width(Length::Fill).clip(true)),
                     )
                     .push(
                         widget::Row::new()
                             .spacing(8)
                             .align_y(Alignment::Center)
-                            .push(button::icon(icon::from_name(mute)).class(style::card_button()).padding(4).on_press(Message::StreamMute(index)))
+                            .push(button::icon(icons::named(mute)).class(style::card_button()).padding(4).on_press(Message::StreamMute(index)))
                             .push(wheeled(
                                 slider.into(),
                                 level,
@@ -2779,7 +2799,7 @@ impl App {
             // Its last 24 hours, the newest on the right: what was used,
             // or as the bars, what was left.
             if let Some(levels) = self.usage_curve(p.name) {
-                let values = levels.iter().map(|used| if self.prefs.usage_left { 1.0 - used } else { *used }).collect();
+                let values: std::sync::Arc<[f32]> = levels.iter().map(|used| if self.prefs.usage_left { 1.0 - used } else { *used }).collect();
                 column = column.push(iced::widget::canvas(sky::Kept(sky::Curve { values, grow })).width(Length::Fill).height(Length::Fixed(28.0)));
             }
         }
@@ -2870,7 +2890,7 @@ impl App {
             widget::Row::new()
                 .spacing(8)
                 .align_y(Alignment::Center)
-                .push(icon::from_name(icon_name).size(18))
+                .push(icon::icon(icons::any(&icon_name)).size(18))
                 .push(text::heading(title).width(Length::Fill))
                 .push_maybe(tone_dot)
                 .push(self.refresh_button("script", state.is_some_and(|s| s.busy), Message::ScriptRun(id))),
@@ -2890,7 +2910,7 @@ impl App {
                     let row = widget::Row::new()
                         .spacing(8)
                         .align_y(Alignment::Center)
-                        .push_maybe(line.icon.as_ref().map(|i| icon::from_name(i.clone()).size(16)))
+                        .push_maybe(line.icon.as_ref().map(|i| icon::icon(icons::any(i)).size(16)))
                         .push(
                             widget::Column::new()
                                 .push(text::body(line.text.clone()))
@@ -2899,7 +2919,7 @@ impl App {
                         )
                         .push_maybe(
                             line.command.is_none().then_some(line.copy.as_ref()).flatten().map(|val| {
-                                icon::from_name(flourish::copy_icon(self.copied.as_ref(), val)).size(14)
+                                icon::icon(icons::named(flourish::copy_icon(self.copied.as_ref(), val))).size(14)
                             }),
                         );
                     column = column.push(match (&line.command, &line.copy) {
@@ -2925,7 +2945,7 @@ impl App {
                     let buttons = o.actions.iter().map(|a| {
                         let mut b = button::standard(a.label.clone());
                         if let Some(i) = &a.icon {
-                            b = b.leading_icon(icon::from_name(i.clone()));
+                            b = b.leading_icon(icons::any(i));
                         }
                         ran(b.on_press(Message::ScriptCommand(id, a.command.clone())).into(), &a.command)
                     });
@@ -2973,7 +2993,7 @@ fn flat_row<'a>(lead: Option<Element<'a, Message>>, title: String, caption: Opti
 
 pub(super) fn tip_button(icon_name: &'static str, tip: &'static str, message: Option<Message>) -> Element<'static, Message> {
     widget::tooltip(
-        button::icon(icon::from_name(icon_name)).class(style::card_button()).padding(4).on_press_maybe(message),
+        button::icon(icons::named(icon_name)).class(style::card_button()).padding(4).on_press_maybe(message),
         text::caption(tip),
         widget::tooltip::Position::Left,
     )
@@ -2982,7 +3002,7 @@ pub(super) fn tip_button(icon_name: &'static str, tip: &'static str, message: Op
 
 fn header_tip_button(icon_name: &'static str, tip: impl Into<String>, message: Option<Message>) -> Element<'static, Message> {
     widget::tooltip(
-        button::icon(icon::from_name(icon_name))
+        button::icon(icons::named(icon_name))
             .class(style::card_button())
             .padding(6)
             .on_press_maybe(message),
@@ -3016,7 +3036,7 @@ fn state_dot(running: bool, failed: bool, pulse: Option<f32>) -> Element<'static
                 background: Some(color.into()),
                 border: iced::Border { radius: 4.0.into(), ..Default::default() },
                 shadow: match pulse.filter(|_| running && !failed) {
-                    Some(p) => iced::Shadow { color: color.scale_alpha(0.3 + 0.5 * p), offset: iced::Vector::ZERO, blur_radius: 2.0 + 5.0 * p },
+                    Some(p) => iced::Shadow { color: color.scale_alpha(0.3 + 0.5 * p), offset: iced::Vector::ZERO, blur_radius: 5.0 },
                     None => iced::Shadow::default(),
                 },
                 ..Default::default()
@@ -3095,7 +3115,7 @@ fn track(
             background: Some(Color::WHITE.into()),
             border: iced::Border { radius: 4.0.into(), width: 1.5, color: theme.cosmic().on_bg_color().into() },
             shadow: match pulse {
-                Some(p) => iced::Shadow { color: Color { a: 0.4 + 0.5 * p, ..accent }, offset: iced::Vector::ZERO, blur_radius: 2.0 + 7.0 * p },
+                Some(p) => iced::Shadow { color: Color { a: 0.4 + 0.5 * p, ..accent }, offset: iced::Vector::ZERO, blur_radius: 6.0 },
                 None => iced::Shadow::default(),
             },
             ..Default::default()
@@ -3105,21 +3125,39 @@ fn track(
 }
 
 /// Four bars bouncing at time `t`, in the accent: something is playing.
+/// Drawn in a fixed-size canvas so bar heights never trigger relayout.
 fn equalizer(t: f32) -> Element<'static, Message> {
-    (0..4)
-        .fold(widget::Row::new().spacing(2).height(Length::Fixed(12.0)).align_y(Alignment::End), |row, i| {
-            let level = ((t * (5.0 + i as f32 * 1.7) + i as f32 * 1.3).sin() * 0.5 + 0.5).max(0.15);
-            row.push(
-                container(widget::space())
-                    .width(Length::Fixed(3.0))
-                    .height(Length::Fixed(12.0 * level))
-                    .class(theme::Container::custom(|theme| container::Style {
-                        background: Some(Color::from(theme.cosmic().accent_color()).into()),
-                        border: iced::Border { radius: 1.5.into(), ..Default::default() },
-                        ..Default::default()
-                    })),
-            )
-        })
+    struct Eq(f32);
+    impl<M> iced::widget::canvas::Program<M, cosmic::Theme, iced::Renderer> for Eq {
+        type State = ();
+        fn draw(
+            &self,
+            _: &(),
+            renderer: &iced::Renderer,
+            theme: &cosmic::Theme,
+            bounds: iced::Rectangle,
+            _: iced::mouse::Cursor,
+        ) -> Vec<iced::widget::canvas::Geometry> {
+            let mut frame = iced::widget::canvas::Frame::new(renderer, bounds.size());
+            let accent = Color::from(theme.cosmic().accent_color());
+            for i in 0..4 {
+                let level = ((self.0 * (5.0 + i as f32 * 1.7) + i as f32 * 1.3).sin() * 0.5 + 0.5).max(0.15);
+                let h = 12.0 * level;
+                let x = i as f32 * 5.0;
+                let y = 12.0 - h;
+                let bar = iced::widget::canvas::Path::rounded_rectangle(
+                    iced::Point::new(x, y),
+                    iced::Size::new(3.0, h),
+                    1.5.into(),
+                );
+                frame.fill(&bar, accent);
+            }
+            vec![frame.into_geometry()]
+        }
+    }
+    iced::widget::canvas(Eq(t))
+        .width(Length::Fixed(18.0))
+        .height(Length::Fixed(12.0))
         .into()
 }
 
@@ -3185,7 +3223,7 @@ fn group_row(name: &str, closed: bool) -> widget::Row<'_, Message, cosmic::Theme
         .spacing(6)
         .align_y(Alignment::Center)
         .height(Length::Fixed(GROUP_ROW))
-        .push(icon::from_name(if closed { "go-next-symbolic" } else { "go-down-symbolic" }).size(16))
+        .push(icon::icon(icons::named(if closed { "go-next-symbolic" } else { "go-down-symbolic" })).size(16))
         .push(container(text::heading(name).wrapping(iced::widget::text::Wrapping::None)).width(Length::Fill).clip(true))
 }
 

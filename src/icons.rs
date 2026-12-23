@@ -11,7 +11,11 @@ use std::{
 
 use cosmic::widget::icon;
 
-static NAMED_CACHE: LazyLock<Mutex<HashMap<(String, bool), icon::Handle>>> =
+static SYMBOLIC_CACHE: LazyLock<Mutex<HashMap<String, icon::Handle>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+static APP_ICON_CACHE: LazyLock<Mutex<HashMap<String, icon::Handle>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+static BATTERY_CACHE: LazyLock<Mutex<HashMap<(u8, bool, bool), icon::Handle>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Looks up an icon from the current icon theme, caching its handle in memory
@@ -23,6 +27,12 @@ pub fn named(name: &str) -> icon::Handle {
 /// Looks up a non-symbolic (or full-color app) icon from the icon theme, cached.
 pub fn app_icon(name: &str) -> icon::Handle {
     named_cached(name, false)
+}
+
+/// Looks up an icon from the icon theme, treating names ending in `-symbolic`
+/// as symbolic and others as full-color, cached.
+pub fn any(name: &str) -> icon::Handle {
+    named_cached(name, name.ends_with("-symbolic"))
 }
 
 /// Alternate icon names (KDE Breeze, Adwaita/Freedesktop) for icons that
@@ -83,23 +93,24 @@ fn adwaita_symbolic_path(name: &str) -> Option<std::path::PathBuf> {
 }
 
 fn named_cached(name: &str, symbolic: bool) -> icon::Handle {
-    let mut cache = NAMED_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(handle) = cache.get(&(name.to_string(), symbolic)) {
+    let map = if symbolic { &SYMBOLIC_CACHE } else { &APP_ICON_CACHE };
+    let mut cache = map.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(handle) = cache.get(name) {
         return handle.clone();
     }
     if cache.len() >= 512 {
         cache.clear();
     }
-    let has_exact = icon::from_name(name.to_string()).fallback(None).path().is_some();
+    let has_exact = icon::from_name(name).fallback(None).path().is_some();
     let handle = if has_exact {
-        let builder = icon::from_name(name.to_string());
+        let builder = icon::from_name(name);
         if symbolic { builder.symbolic(true).handle() } else { builder.handle() }
     } else if let Some(cand) = fallback_names(name)
         .iter()
         .copied()
-        .find(|c| icon::from_name((*c).to_string()).fallback(None).path().is_some())
+        .find(|c| icon::from_name(*c).fallback(None).path().is_some())
     {
-        let builder = icon::from_name(cand.to_string());
+        let builder = icon::from_name(cand);
         if symbolic { builder.symbolic(true).handle() } else { builder.handle() }
     } else if symbolic
         && let Some(path) = adwaita_symbolic_path(name)
@@ -107,16 +118,18 @@ fn named_cached(name: &str, symbolic: bool) -> icon::Handle {
     {
         icon::from_path(path).symbolic(true)
     } else {
-        let builder = icon::from_name(name.to_string());
+        let builder = icon::from_name(name);
         if symbolic { builder.symbolic(true).handle() } else { builder.handle() }
     };
-    cache.insert((name.to_string(), symbolic), handle.clone());
+    cache.insert(name.to_string(), handle.clone());
     handle
 }
 
 /// Clears the icon-theme lookup cache (called when the system icon theme changes).
 pub fn clear_theme_cache() {
-    NAMED_CACHE.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    SYMBOLIC_CACHE.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    APP_ICON_CACHE.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    BATTERY_CACHE.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 /// A QR code of `text`, dark on light, to scan from the screen.
@@ -165,11 +178,19 @@ pub fn meter(session: f32, weekly: f32) -> icon::Handle {
     handle
 }
 
-fn battery_name(percent: f64, charging: bool, limited: bool) -> String {
+fn battery_level(percent: f64, limited: bool) -> u8 {
     // Limited, the theme has nothing above 80.
     let levels: &[u8] = if limited { &[0, 5, 10, 20, 35, 50, 65, 80] } else { &[0, 5, 10, 20, 35, 50, 65, 80, 90, 100] };
     let percent = percent.clamp(0.0, 100.0);
-    let level = levels.iter().min_by(|a, b| (f64::from(**a) - percent).abs().total_cmp(&(f64::from(**b) - percent).abs())).copied().unwrap_or(0);
+    levels
+        .iter()
+        .min_by(|a, b| (f64::from(**a) - percent).abs().total_cmp(&(f64::from(**b) - percent).abs()))
+        .copied()
+        .unwrap_or(0)
+}
+
+fn battery_name(percent: f64, charging: bool, limited: bool) -> String {
+    let level = battery_level(percent, limited);
     let limited = if limited { "limited-" } else { "" };
     let charging = if charging { "charging-" } else { "" };
     format!("cosmic-applet-battery-level-{level}-{limited}{charging}symbolic")
@@ -179,13 +200,23 @@ fn battery_name(percent: f64, charging: bool, limited: bool) -> String {
 /// nearest it has a picture for. `limited`: charging stops short of full.
 /// Falls back to standard Freedesktop `battery-level-*` names outside COSMIC.
 pub fn battery(percent: f64, charging: bool, limited: bool) -> icon::Handle {
-    let cosmic_name = battery_name(percent, charging, limited);
-    if icon::from_name(cosmic_name.clone()).fallback(None).path().is_some() {
-        return named(&cosmic_name);
+    let level = battery_level(percent, limited);
+    let key = (level, charging, limited);
+    let cache = BATTERY_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(handle) = cache.get(&key) {
+        return handle.clone();
     }
-    let level = ((percent.clamp(0.0, 100.0) / 10.0).round() as u8 * 10).min(100);
-    let charging = if charging { "-charging" } else { "" };
-    named(&format!("battery-level-{level}{charging}-symbolic"))
+    drop(cache);
+    let cosmic_name = battery_name(percent, charging, limited);
+    let handle = if icon::from_name(cosmic_name.as_str()).fallback(None).path().is_some() {
+        named(&cosmic_name)
+    } else {
+        let std_level = ((percent.clamp(0.0, 100.0) / 10.0).round() as u8 * 10).min(100);
+        let charging = if charging { "-charging" } else { "" };
+        named(&format!("battery-level-{std_level}{charging}-symbolic"))
+    };
+    BATTERY_CACHE.lock().unwrap_or_else(|e| e.into_inner()).insert(key, handle.clone());
+    handle
 }
 
 /// A lightning bolt: the battery just plugged in.

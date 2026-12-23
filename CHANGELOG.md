@@ -1,5 +1,36 @@
 # Changelog
 
+## 2.5.1 — 2026-12-23
+
+- **Performance, 60 fps & lower resource usage.**
+  - Cached all icon lookups (replaced 124 uncached `icon::from_name` calls with
+    `icons::named`/`any`/`app_icon`, split symbolic/app caches for zero-alloc
+    lookups, and cached `icons::battery`).
+  - **3-level motion tuning:** **Full** animates every icon and ambient effect
+    at smooth **60 fps**; **Calm** runs ambient motion at ~30 fps (quantized to
+    24 fps) with only the hero weather icon animated; **Off** disables all
+    animations.
+  - Replaced layout-thrashing `.padding(...)` slide animations with `moved(...)`,
+    converted `equalizer()` to a fixed-size canvas, fixed animated
+    `Shadow::blur_radius` re-rasterization, and backed `sky::Curve` with
+    `Arc<[f32]>`.
+  - **Lower idle CPU & memory:** fixed eager task construction in `read_slow()`,
+    added lightweight `audio::read_panel()` when the popup is closed (3 commands
+    instead of 8), filtered `/AccessPoint/` D-Bus churn, slowed idle camera
+    polling to 10 s and idle tick to 15 s, aligned `clock_seconds` to exact
+    second boundaries, cached and downscaled MPRIS cover art to 96×96 RGBA,
+    cleared thumbnail caches on popup close in panel mode, bounded notification
+    icon cache, and added 30 s TTL + pre-filtering for recent files.
+  - **Leaner runtime & binary:** capped Tokio worker pool (`TOKIO_WORKER_THREADS=2`),
+    replaced the dedicated backlight polling thread with epoll `AsyncFd`,
+    read `/proc/<pid>/comm` and avatars directly outside Flatpak, trimmed
+    unused Tokio features, and enabled `codegen-units = 1` + `strip = "symbols"`
+    (**53 MB → 37 MB**, **37 → 15 OS threads**, **VSZ 2.5 GB → 1.0 GB**).
+- **Dependency updates.** Merged Dependabot bumps for `libc` (0.2.192),
+  `tracing` (0.1.45), `zbus` (6.8.0), `libcosmic`/`iced` (`19129b6`),
+  `actions/upload-artifact` (7.0.2), `actions/download-artifact` (8.0.2), and
+  `actions/upload-pages-artifact` (5.0.1).
+
 ## 2.5.0 — 2026-12-22
 
 - **Standalone Wayland desktop support (`--standalone`).** Outside COSMIC, Ctrl

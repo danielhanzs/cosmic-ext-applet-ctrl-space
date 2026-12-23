@@ -109,6 +109,12 @@ fn main() -> cosmic::iced::Result {
         // SAFETY: before any thread is started.
         unsafe { std::env::set_var("ICED_BACKEND", "tiny-skia") };
     }
+    // Keep Tokio's thread pool lean for a panel applet instead of spawning
+    // one worker per logical CPU core (e.g. 24 workers on a 24-thread CPU).
+    if std::env::var_os("TOKIO_WORKER_THREADS").is_none() {
+        // SAFETY: before any thread is started.
+        unsafe { std::env::set_var("TOKIO_WORKER_THREADS", "2") };
+    }
     exit_with_code_on_sigterm();
     config::move_from_orbit();
     shortcut::set_default();

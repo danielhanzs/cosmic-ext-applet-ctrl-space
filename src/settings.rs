@@ -683,7 +683,7 @@ impl Settings {
             let mut row_controls = widget::Row::new().spacing(8).align_y(Alignment::Center);
             if has_settings(card) {
                 row_controls = row_controls.push(tip(
-                    button::icon(icon::from_name("preferences-system-symbolic"))
+                    button::icon(crate::icons::named("preferences-system-symbolic"))
                         .on_press(Message::Sub(Some(Sub::Card(card)))),
                     T.card_settings,
                     widget::tooltip::Position::Top,
@@ -713,7 +713,7 @@ impl Settings {
             section = section.add(
                 settings::item::builder(sc.name.as_str())
                     .description(sc.command.as_str())
-                    .icon(icon::from_name("utilities-terminal-symbolic").size(20))
+                    .icon(icon::icon(crate::icons::named("utilities-terminal-symbolic")).size(20))
                     .control(row_controls),
             );
         }
@@ -888,7 +888,7 @@ impl Settings {
                     .push(widget::space().width(Length::Fill))
                     .push(
                         button::standard(T.popup_layout_restore)
-                            .leading_icon(icon::from_name("edit-undo-symbolic"))
+                            .leading_icon(crate::icons::named("edit-undo-symbolic"))
                             .on_press(Message::PopupLayoutRestore),
                     ),
             );
@@ -904,7 +904,7 @@ impl Settings {
             let is_active = profiles::matches(p, saved);
             let apply_btn = if is_active {
                 button::suggested(T.profile_active)
-                    .leading_icon(icon::from_name("object-select-symbolic"))
+                    .leading_icon(crate::icons::named("object-select-symbolic"))
                     .on_press_maybe(None)
             } else {
                 button::standard(T.profile_apply).on_press(Message::PopupLayoutApply(apply_name))
@@ -939,7 +939,7 @@ impl Settings {
                         .align_y(Alignment::Center)
                         .push(apply_btn)
                         .push(
-                            button::icon(icon::from_name("edit-delete-symbolic"))
+                            button::icon(crate::icons::named("edit-delete-symbolic"))
                                 .on_press(Message::PopupLayoutDelete(delete_name)),
                         ),
                 ),
@@ -953,7 +953,7 @@ impl Settings {
             let is_active = prof.stacks == p.desktop_stacks;
             let apply_btn = if is_active {
                 button::suggested(T.profile_active)
-                    .leading_icon(icon::from_name("object-select-symbolic"))
+                    .leading_icon(crate::icons::named("object-select-symbolic"))
                     .on_press_maybe(None)
             } else {
                 button::standard(T.profile_apply).on_press(Message::WidgetProfileApply(pname))
@@ -971,7 +971,7 @@ impl Settings {
                         .align_y(Alignment::Center)
                         .push(apply_btn)
                         .push(
-                            button::icon(icon::from_name("edit-delete-symbolic"))
+                            button::icon(crate::icons::named("edit-delete-symbolic"))
                                 .on_press(Message::WidgetProfileDelete(pname_del)),
                         ),
                 ),
@@ -1056,7 +1056,7 @@ impl Settings {
             (TileStyle::Low, T.style_low, T.style_low_hint),
         ];
         let mini = |style: TileStyle, title: &'static str, icon_name: &'static str, state: &'static str, on: bool| -> Element<'_, Message> {
-            let glyph = icon::icon(icon::from_name(icon_name).handle());
+            let glyph = icon::icon(crate::icons::any(icon_name));
             let glyph: Element<'_, Message> = if style == TileStyle::High {
                 glyph.size(14).into()
             } else {
@@ -1266,7 +1266,7 @@ impl Settings {
                     let mut controls = widget::Row::new().spacing(8).align_y(Alignment::Center);
                     if let Some(open) = card_opens(sec) {
                         controls = controls.push(tip(
-                            button::icon(icon::from_name("preferences-system-symbolic")).on_press(open),
+                            button::icon(crate::icons::named("preferences-system-symbolic")).on_press(open),
                             T.card_settings,
                             widget::tooltip::Position::Top,
                         ));
@@ -1287,7 +1287,7 @@ impl Settings {
                                 .on_toggle(move |_| set(move |p| p.toggle_desktop_panel_info(sec)))
                         }))
                         .push(tip(
-                            button::icon(icon::from_name("list-remove-symbolic"))
+                            button::icon(crate::icons::named("list-remove-symbolic"))
                                 .on_press(set(move |p| p.unpin_card_from_stack(sid, sec))),
                             T.unpin,
                             widget::tooltip::Position::Top,
@@ -1369,14 +1369,14 @@ impl Settings {
                 let mut row_controls = widget::Row::new().spacing(8).align_y(Alignment::Center);
                 if let Some(open) = card_opens(sec) {
                     row_controls = row_controls.push(tip(
-                        button::icon(icon::from_name("preferences-system-symbolic")).on_press(open),
+                        button::icon(crate::icons::named("preferences-system-symbolic")).on_press(open),
                         T.card_settings,
                         widget::tooltip::Position::Top,
                     ));
                 }
                 row_controls = row_controls.push(
                     button::standard(T.desktop_pin)
-                        .leading_icon(icon::from_name("list-add-symbolic"))
+                        .leading_icon(crate::icons::named("list-add-symbolic"))
                         .on_press(Message::PinDesktop(sec)),
                 );
                 add_sec = add_sec.add(
@@ -1398,12 +1398,12 @@ impl Settings {
                     ))
                     .push(
                         button::standard(T.desktop_pin)
-                            .leading_icon(icon::from_name("list-add-symbolic"))
+                            .leading_icon(crate::icons::named("list-add-symbolic"))
                             .on_press(Message::PinDesktop(sec)),
                     );
                 add_sec = add_sec.add(
                     settings::item::builder(sc.name.as_str())
-                        .icon(icon::from_name("utilities-terminal-symbolic").size(20))
+                        .icon(icon::icon(crate::icons::named("utilities-terminal-symbolic")).size(20))
                         .description(sc.command.as_str())
                         .control(row_controls),
                 );
@@ -1459,7 +1459,7 @@ impl Settings {
                 .add(settings::item(T.calendar_week, switch(p.clock_week, |p, on| p.clock_week = on)))
                 .add(if p.clocks.is_empty() {
                     settings::item::builder(T.clock_zone).description(T.clock_zone_hint).control(tip(
-                        button::icon(icon::from_name("preferences-system-symbolic"))
+                        button::icon(crate::icons::named("preferences-system-symbolic"))
                             .on_press(Message::Sub(Some(Sub::Card(Section::Clocks)))),
                         T.card_settings,
                         widget::tooltip::Position::Top,
@@ -1537,7 +1537,7 @@ impl Settings {
                 .spacing(8)
                 .align_y(Alignment::Center)
                 .push(tip(
-                    button::icon(icon::from_name("preferences-system-symbolic")).on_press(Message::Sub(Some(Sub::Card(card)))),
+                    button::icon(crate::icons::named("preferences-system-symbolic")).on_press(Message::Sub(Some(Sub::Card(card)))),
                     T.card_settings,
                     widget::tooltip::Position::Top,
                 ))
@@ -1631,7 +1631,7 @@ impl Settings {
                 })))
                 .into()
         };
-        let named = |name: &str| icon::from_name(name.to_string()).symbolic(true).handle();
+        let named = |name: &str| crate::icons::named(name);
         let with_text = |handle: icon::Handle, label: String| -> Element<'static, Message> {
             widget::Row::new().spacing(4).align_y(Alignment::Center).push(glyph(handle, false)).push(text::body(label)).into()
         };
@@ -1837,7 +1837,7 @@ impl Settings {
                     widget::Row::new()
                         .spacing(10)
                         .align_y(Alignment::Center)
-                        .push(icon::from_name("utilities-terminal-symbolic").size(18))
+                        .push(icon::icon(crate::icons::named("utilities-terminal-symbolic")).size(18))
                         .push(
                             widget::Column::new()
                                 .push(text::body(c.name.as_str()))
@@ -1845,7 +1845,7 @@ impl Settings {
                                 .width(Length::Fill),
                         )
                         .push_maybe(
-                            (!shown).then(|| button::standard(T.add).leading_icon(icon::from_name("list-add-symbolic")).on_press(show(Section::Script(c.id), true))),
+                            (!shown).then(|| button::standard(T.add).leading_icon(crate::icons::named("list-add-symbolic")).on_press(show(Section::Script(c.id), true))),
                         )
                         .push(icon::icon(crate::icons::named("edit-symbolic")).size(16)),
                 )
@@ -1853,7 +1853,7 @@ impl Settings {
             );
         }
         section
-            .add(button::standard(T.new_script_card).leading_icon(icon::from_name("list-add-symbolic")).on_press(Message::EditScript(None)))
+            .add(button::standard(T.new_script_card).leading_icon(crate::icons::named("list-add-symbolic")).on_press(Message::EditScript(None)))
             .add(text::caption(example).font(cosmic::font::mono()))
             .into()
     }
@@ -1945,7 +1945,7 @@ impl Settings {
         // The status line holds the button back to here: always shown.
         if section != Section::Status {
             head = head.push(tip(
-                button::icon(icon::from_name("window-close-symbolic")).padding(4).on_press(show(section, false)),
+                button::icon(crate::icons::named("window-close-symbolic")).padding(4).on_press(show(section, false)),
                 T.hide_card,
                 widget::tooltip::Position::Top,
             ));
@@ -1960,7 +1960,7 @@ impl Settings {
         let close: Element<'_, Message> = if section == Section::Status {
             always_shown()
         } else {
-            widget::container(icon::from_name("window-close-symbolic").size(16)).padding(4).into()
+            widget::container(icon::icon(crate::icons::named("window-close-symbolic")).size(16)).padding(4).into()
         };
         let label = card_label(section, self.card_name(section), card_opens(section).is_some());
         let head = widget::Row::new()
@@ -1981,7 +1981,7 @@ impl Settings {
             widget::Row::new()
                 .spacing(4)
                 .align_y(Alignment::Center)
-                .push(icon::from_name("go-previous-symbolic").size(16))
+                .push(icon::icon(crate::icons::named("go-previous-symbolic")).size(16))
                 .push(text::body(above)),
         )
         .class(cosmic::theme::Button::Link)
@@ -2089,7 +2089,7 @@ impl Settings {
                         settings::item::builder(if ep.name.is_empty() { ep.target.as_str() } else { ep.name.as_str() })
                             .description(ep.target.as_str())
                             .control(
-                                button::icon(icon::from_name("edit-delete-symbolic"))
+                                button::icon(crate::icons::named("edit-delete-symbolic"))
                                     .on_press(Message::UptimeRemove(i)),
                             ),
                     );
@@ -2246,13 +2246,13 @@ impl Settings {
         if !self.hidden_tiles().is_empty() {
             top = top.push(
                 button::standard(T.add_tiles)
-                    .leading_icon(icon::from_name("list-add-symbolic"))
+                    .leading_icon(crate::icons::named("list-add-symbolic"))
                     .on_press(Message::Sub(Some(Sub::AddTiles))),
             );
         }
         let reset = widget::Row::new()
             .push(widget::space().width(Length::Fill))
-            .push(button::text(T.reset).leading_icon(icon::from_name("edit-undo-symbolic")).on_press(Message::ResetTiles));
+            .push(button::text(T.reset).leading_icon(crate::icons::named("edit-undo-symbolic")).on_press(Message::ResetTiles));
         vec![rows.into(), settings::section().title(T.tiles).add(top).add(self.shown_tiles()).add(reset).into()]
     }
 
@@ -2293,7 +2293,7 @@ impl Settings {
                         .spacing(4)
                         .align_y(Alignment::Center)
                         .push(icon::icon(self.tile_icon(tile)).size(18))
-                        .push(icon::from_name("list-add-symbolic").size(12)),
+                        .push(icon::icon(crate::icons::named("list-add-symbolic")).size(12)),
                 )
                 .class(crate::style::tile(false))
                 .padding([12, 14])
@@ -2330,7 +2330,7 @@ impl Settings {
                     )
                 };
                 inner = inner.push(
-                    button::icon(icon::from_name("list-remove-symbolic"))
+                    button::icon(crate::icons::named("list-remove-symbolic"))
                         .class(crate::style::picked())
                         .padding(2)
                         .on_press(Message::ShowTile(tile, false)),
@@ -2440,7 +2440,7 @@ impl Settings {
             for name in SCENE_ICONS {
                 let picked = form.icon == name || (form.icon.is_empty() && name == SCENE_ICONS[0]);
                 icons.push(
-                    button::custom(icon::from_name(name).size(18))
+                    button::custom(icon::icon(crate::icons::any(name)).size(18))
                         .class(crate::style::tile(picked))
                         .padding([8, 10])
                         .on_press(Message::SceneForm(Scene { icon: name.to_string(), ..form.clone() }))
@@ -2498,14 +2498,14 @@ impl Settings {
                     widget::Row::new()
                         .spacing(10)
                         .align_y(Alignment::Center)
-                        .push(icon::from_name(icon_name.to_string()).size(18))
+                        .push(icon::icon(crate::icons::any(icon_name)).size(18))
                         .push(text::body(s.name.as_str()).width(Length::Fill))
                         .push(icon::icon(crate::icons::named("edit-symbolic")).size(16)),
                 )
                 .on_press(Message::EditScene(Some(s.id))),
             );
         }
-        section = section.add(button::standard(T.new_scene).leading_icon(icon::from_name("list-add-symbolic")).on_press(Message::EditScene(None)));
+        section = section.add(button::standard(T.new_scene).leading_icon(crate::icons::named("list-add-symbolic")).on_press(Message::EditScene(None)));
         // Suggested ones, until one of that name is there.
         let offered: Vec<Scene> = suggested_scenes().into_iter().filter(|s| !self.prefs.scenes.iter().any(|t| t.name == s.name)).collect();
         if !offered.is_empty() {
@@ -2517,7 +2517,7 @@ impl Settings {
                         widget::Row::new()
                             .spacing(6)
                             .align_y(Alignment::Center)
-                            .push(icon::from_name(s.icon.clone()).size(16))
+                            .push(icon::icon(crate::icons::any(&s.icon)).size(16))
                             .push(text::caption(s.name.clone())),
                     )
                     .class(crate::style::tile(false))
@@ -2572,7 +2572,7 @@ impl Settings {
                     widget::Row::new()
                         .spacing(10)
                         .align_y(Alignment::Center)
-                        .push(icon::from_name(icon_name.to_string()).size(18))
+                        .push(icon::icon(crate::icons::any(icon_name)).size(18))
                         .push(
                             widget::Column::new()
                                 .push(text::body(c.name.as_str()))
@@ -2584,7 +2584,7 @@ impl Settings {
                 .on_press(Message::EditCustom(Some(c.id))),
             );
         }
-        section = section.add(button::standard(T.new_tile).leading_icon(icon::from_name("list-add-symbolic")).on_press(Message::EditCustom(None)));
+        section = section.add(button::standard(T.new_tile).leading_icon(crate::icons::named("list-add-symbolic")).on_press(Message::EditCustom(None)));
         // Installed launchers not yet a tile.
         let offered: Vec<Suggestion> =
             self.suggestions.iter().copied().filter(|s| !self.custom.iter().any(|c| c.command == s.command)).collect();
@@ -2593,7 +2593,7 @@ impl Settings {
                 .into_iter()
                 .map(|s| {
                     button::custom(
-                        widget::Row::new().spacing(6).align_y(Alignment::Center).push(icon::from_name(s.icon).size(16)).push(text::caption(s.name)),
+                        widget::Row::new().spacing(6).align_y(Alignment::Center).push(icon::icon(crate::icons::any(s.icon)).size(16)).push(text::caption(s.name)),
                     )
                     .class(crate::style::tile(false))
                     .padding([6, 10])
@@ -2648,7 +2648,7 @@ impl Settings {
         for (i, other) in p.weather_places.iter().enumerate() {
             more = more.add(settings::item(
                 other.label(),
-                button::icon(icon::from_name("list-remove-symbolic")).on_press(set(move |p| {
+                button::icon(crate::icons::named("list-remove-symbolic")).on_press(set(move |p| {
                     if i < p.weather_places.len() {
                         p.weather_places.remove(i);
                     }
@@ -2809,7 +2809,7 @@ impl Settings {
         for (i, zone) in self.prefs.clocks.iter().enumerate() {
             clocks = clocks.add(settings::item(
                 zone.replace('_', " "),
-                button::icon(icon::from_name("list-remove-symbolic")).on_press(set(move |p| {
+                button::icon(crate::icons::named("list-remove-symbolic")).on_press(set(move |p| {
                     if i < p.clocks.len() {
                         p.clocks.remove(i);
                     }
@@ -2911,7 +2911,7 @@ impl Settings {
         };
         let refresh = || {
             tip(
-                button::icon(icon::from_name("view-refresh-symbolic"))
+                button::icon(crate::icons::named("view-refresh-symbolic"))
                     .on_press_maybe((!self.usage_probing).then_some(Message::UsageProbe)),
                 T.usage_check,
                 widget::tooltip::Position::Top,
@@ -2998,7 +2998,7 @@ impl Settings {
                 Some(Sub::Scripts) => T.script_cards,
                 Some(Sub::PanelShown) | None => page.title(),
             };
-            let row = settings::item::builder(label).description(place).control(icon::from_name("go-next-symbolic").size(16));
+            let row = settings::item::builder(label).description(place).control(icon::icon(crate::icons::named("go-next-symbolic")).size(16));
             section = section.add(widget::list::button(row).on_press(Message::Found(at)));
         }
         section.into()
@@ -3013,7 +3013,7 @@ impl Settings {
         let link = |label: &'static str| {
             settings::item_row(vec![
                 text::body(label).width(Length::Fill).into(),
-                icon::from_name("go-next-symbolic").size(16).into(),
+                icon::icon(crate::icons::named("go-next-symbolic")).size(16).into(),
             ])
         };
         let links = [
@@ -3064,7 +3064,7 @@ impl Settings {
         match &self.transfer {
             Some(Ok(file)) => {
                 let done = widget::Row::new().spacing(6).align_y(Alignment::Center);
-                transfer = transfer.push(done.push(icon::from_name("object-select-symbolic").size(14)).push(text::caption(file.as_str())));
+                transfer = transfer.push(done.push(icon::icon(crate::icons::named("object-select-symbolic")).size(14)).push(text::caption(file.as_str())));
             }
             Some(Err(err)) => {
                 transfer = transfer.push(widget::container(text::caption(err.as_str())).class(cosmic::theme::Container::custom(|theme| {
@@ -3085,7 +3085,7 @@ impl Settings {
                 // Clicked five times quickly: the icon comes to life.
                 .push(widget::mouse_area(match self.playing.and_then(|at| flourish::play(at.elapsed())) {
                     Some(svg) => icon::icon(icon::from_svg_bytes(svg.into_bytes())).size(96),
-                    None => icon::from_name(crate::APP_ID).size(96).icon(),
+                    None => icon::icon(crate::icons::app_icon(crate::APP_ID)).size(96),
                 }).on_press(Message::PlayIcon))
                 .push(text::title3("Ctrl Space"))
                 .push(text::caption(format!("{} {}", T.version, env!("CARGO_PKG_VERSION"))))
@@ -4083,7 +4083,7 @@ fn copyable(code: String, copied: Option<&(String, std::time::Instant)>) -> Elem
         .spacing(8)
         .align_y(Alignment::Center)
         .push(code_box)
-        .push(tip(button::icon(icon::from_name(copy)).on_press(Message::Copy(code)), T.copy, widget::tooltip::Position::Top))
+        .push(tip(button::icon(crate::icons::named(copy)).on_press(Message::Copy(code)), T.copy, widget::tooltip::Position::Top))
         .into()
 }
 
@@ -4374,7 +4374,7 @@ fn scene_triggers(form: &Scene) -> Element<'static, Message> {
         };
         let mut without = form.clone();
         without.triggers.remove(at);
-        column = column.push(row.push(button::icon(icon::from_name("list-remove-symbolic")).on_press(Message::SceneForm(without))));
+        column = column.push(row.push(button::icon(crate::icons::named("list-remove-symbolic")).on_press(Message::SceneForm(without))));
     }
     let add = {
         let form = form.clone();
@@ -4499,7 +4499,7 @@ impl Settings {
             .add(
                 widget::Row::new()
                     .push(widget::space().width(Length::Fill))
-                    .push(button::standard(T.add_accounts).leading_icon(icon::from_name("list-add-symbolic")).on_press(Message::AddCalendar)),
+                    .push(button::standard(T.add_accounts).leading_icon(crate::icons::named("list-add-symbolic")).on_press(Message::AddCalendar)),
             )
             .into()
     }
@@ -4693,7 +4693,7 @@ fn go_next<'a>(title: &'a str, description: Option<String>, icon_name: &'static 
     if let Some(description) = description {
         item = item.description(description);
     }
-    widget::list::button(item.control(icon::from_name("go-next-symbolic").size(16))).on_press(Message::Sub(Some(sub)))
+    widget::list::button(item.control(icon::icon(crate::icons::named("go-next-symbolic")).size(16))).on_press(Message::Sub(Some(sub)))
 }
 
 /// One of the panel's things: its sign and its name.
@@ -4810,7 +4810,7 @@ fn card_label<'a>(section: Section, name: String, arrow: bool) -> Element<'a, Me
         .align_y(Alignment::Center)
         .push(icon::icon(section_icon_handle(section)).size(16))
         .push(widget::container(text::body(name).wrapping(iced::widget::text::Wrapping::None)).width(Length::Fill).clip(true));
-    if arrow { row.push(icon::from_name("go-next-symbolic").size(16)).into() } else { row.into() }
+    if arrow { row.push(icon::icon(crate::icons::named("go-next-symbolic")).size(16)).into() } else { row.into() }
 }
 
 /// What a card's row opens: its page, or a script card's form.
@@ -5144,9 +5144,9 @@ fn stepper(value: impl ToString, less: Message, more: Message) -> Element<'stati
     widget::Row::new()
         .spacing(6)
         .align_y(Alignment::Center)
-        .push(button::icon(icon::from_name("list-remove-symbolic")).on_press(less))
+        .push(button::icon(crate::icons::named("list-remove-symbolic")).on_press(less))
         .push(text::body(value.to_string()))
-        .push(button::icon(icon::from_name("list-add-symbolic")).on_press(more))
+        .push(button::icon(crate::icons::named("list-add-symbolic")).on_press(more))
         .into()
 }
 

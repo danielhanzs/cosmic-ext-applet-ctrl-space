@@ -2,7 +2,7 @@
 %define bin_name cosmic-ext-applet-ctrl-space
 
 Name:           ctrl-space
-Version:        2.5.0
+Version:        2.5.1
 Release:        1%{?dist}
 Summary:        Control center for COSMIC and standalone Wayland desktops
 License:        GPL-3.0-only

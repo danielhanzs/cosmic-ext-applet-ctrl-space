@@ -178,52 +178,42 @@ pub async fn set_backlight(device: &str, level: f32) -> zbus::Result<()> {
     .map(drop)
 }
 
-/// Watches `/sys/class/backlight/<device>/actual_brightness` via `poll(POLLPRI | POLLERR)`.
-/// Event-driven via kernel `sysfs_notify`; no timer polling.
+/// Watches `/sys/class/backlight/<device>/actual_brightness` via epoll
+/// `EPOLLPRI` (`tokio::io::unix::AsyncFd`) — zero dedicated OS threads.
 pub fn backlight_changes(device: &str) -> Subscription<()> {
     let device = device.to_string();
     Subscription::run_with(format!("backlight-{device}"), move |id| {
         let device = id.trim_start_matches("backlight-").to_string();
         stream::channel(4, move |mut out: futures::channel::mpsc::Sender<()>| async move {
-            let (tx, mut rx) = tokio::sync::mpsc::channel::<()>(4);
-            std::thread::Builder::new()
-                .name("ctrl-space-backlight".into())
-                .spawn(move || {
-                    use std::os::fd::AsRawFd;
-                    let path = Path::new("/sys/class/backlight")
-                        .join(&device)
-                        .join("actual_brightness");
-                    let Ok(file) = std::fs::File::open(&path) else {
-                        return;
-                    };
-                    let fd = file.as_raw_fd();
-                    // Initial read clears any pending sysfs notify state.
-                    let mut buf = [0u8; 32];
-                    let _ = unsafe { libc::pread(fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len(), 0) };
-                    let mut pfd = libc::pollfd {
-                        fd,
-                        events: libc::POLLPRI | libc::POLLERR,
-                        revents: 0,
-                    };
-                    loop {
-                        let rc = unsafe { libc::poll(&mut pfd, 1, -1) };
-                        if rc < 0 {
-                            let err = std::io::Error::last_os_error();
-                            if err.kind() == std::io::ErrorKind::Interrupted {
-                                continue;
-                            }
-                            break;
-                        }
-                        if rc > 0 {
-                            let _ = unsafe { libc::pread(fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len(), 0) };
-                            if tx.blocking_send(()).is_err() {
-                                break;
-                            }
-                        }
-                    }
-                })
-                .ok();
-            while rx.recv().await.is_some() {
+            use std::os::fd::AsRawFd;
+            use tokio::io::{Interest, unix::AsyncFd};
+            let path = Path::new("/sys/class/backlight")
+                .join(&device)
+                .join("actual_brightness");
+            let Ok(file) = std::fs::File::open(&path) else {
+                return;
+            };
+            // Initial read clears any pending sysfs notify state.
+            let mut buf = [0u8; 32];
+            let _ = unsafe { libc::pread(file.as_raw_fd(), buf.as_mut_ptr() as *mut libc::c_void, buf.len(), 0) };
+            // SAFETY: `file` is uniquely owned by `AsyncFd` and stays valid until `AsyncFd` is dropped.
+            let Ok(async_fd) = (unsafe { AsyncFd::register_with_interest(file, Interest::PRIORITY) }) else {
+                futures::future::pending::<()>().await;
+                return;
+            };
+            loop {
+                let Ok(mut guard) = async_fd.ready(Interest::PRIORITY).await else {
+                    break;
+                };
+                let _ = unsafe {
+                    libc::pread(
+                        async_fd.get_ref().as_raw_fd(),
+                        buf.as_mut_ptr() as *mut libc::c_void,
+                        buf.len(),
+                        0,
+                    )
+                };
+                guard.clear_ready();
                 if out.send(()).await.is_err() {
                     break;
                 }
